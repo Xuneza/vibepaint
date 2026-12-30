@@ -1,0 +1,56 @@
+{
+  "name": "paint-but-better",
+  "productName": "Paint but Better",
+  "version": "0.1.0",
+  "main": "main.cjs",
+  "author": "Paint but Better",
+  "description": "Offline drawing and image editor",
+  "scripts": {
+    "build": "tsc && esbuild app.ts --bundle --outfile=editor.js && esbuild mask-worker.ts --bundle --outfile=mask-worker.js",
+    "start": "npm run build && electron .",
+    "test": "npm run build && electron . --verify",
+    "dist": "npm run build && electron-builder --win nsis",
+    "smoke": "npm run build && node smoke.cjs"
+  },
+  "build": {
+    "appId": "local.paintbutbetter.editor",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "index.html",
+      "editor.js",
+      "mask-worker.js",
+      "style.css",
+      "paint.ico"
+    ],
+    "win": {
+      "icon": "paint.ico",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "fileAssociations": [
+      {
+        "ext": "pbb",
+        "name": "Paint but Better project"
+      }
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "npmRebuild": false
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "fabric": "^7.4.0",
+    "lucide": "^1.96.0",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
+  }
+}
