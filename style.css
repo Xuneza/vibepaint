@@ -570,3 +570,170 @@ dialog {
   display: block;
   text-overflow: ellipsis;
 }
+
+.coopButton {
+  border: 1px solid var(--line);
+  margin-right: 8px;
+  height: 32px;
+  padding: 0 11px;
+}
+.cooperative .coopButton {
+  color: var(--a);
+  background: var(--tint);
+}
+.cooperative #menus,
+.cooperative #new,
+.cooperative #open,
+.cooperative #preferences,
+.cooperative #groups,
+.cooperative #layerbar {
+  display: none;
+}
+.cooperative #tabs button:not(.on),
+.cooperative #tabs span {
+  display: none;
+}
+.cooperative #tabs::before {
+  content: "●  Live";
+  color: #159963;
+  padding: 0 16px;
+  font-weight: 600;
+}
+.dark.cooperative #tabs::before,
+.dark .coLive strong {
+  color: #59d8ae;
+}
+#coopDialog {
+  width: 448px;
+  line-height: 1.5;
+  padding: 22px 26px;
+}
+#coopDialog [hidden] {
+  display: none;
+}
+#coopDialog h2 {
+  font-size: 22px;
+  margin: 0 0 8px;
+}
+#coopDialog p {
+  margin: 8px 0 14px;
+}
+.coHead,
+.coRoles {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.coHead span {
+  font-size: 11px;
+  letter-spacing: 1.3px;
+  color: var(--a);
+  font-weight: 700;
+}
+.coRoles {
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--soft);
+  margin: 18px 0 14px;
+}
+.coRoles button {
+  flex: 1;
+  height: 34px;
+}
+#coBase {
+  padding: 13px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#coopDialog #coBase p {
+  margin: 5px 0 0;
+  color: var(--muted);
+}
+#coopDialog label {
+  display: block;
+  font-weight: 600;
+  margin-top: 14px;
+}
+#coopDialog .coPrivacy {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 10px 0 16px;
+}
+#coopDialog textarea {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  resize: vertical;
+  min-height: 84px;
+  font:
+    12px/1.4 Consolas,
+    monospace;
+  background: var(--soft);
+  margin: 8px 0;
+  user-select: text;
+}
+#coopDialog button.primary {
+  width: 100%;
+  height: 38px;
+  margin-top: 16px;
+}
+#coCopy,
+#coReset {
+  background: var(--tint);
+  color: var(--a);
+  height: 32px;
+  padding: 0 12px;
+}
+#coopDialog #coStatus:not(:empty) {
+  margin: 15px 0 4px;
+  color: var(--muted);
+}
+#coopDialog #coStatus:empty {
+  display: none;
+}
+.coLive {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  margin: 4px 0 12px;
+}
+.coLive strong {
+  color: #12805e;
+}
+.coNote {
+  white-space: normal;
+  padding: 0 8px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.cooperative #panel .row {
+  cursor: default;
+  padding: 8px;
+}
+#peerPointer {
+  position: absolute;
+  pointer-events: none;
+  color: #fff;
+  font: 600 11px "Segoe UI";
+  background: #197966;
+  border-radius: 0 8px 8px;
+  padding: 3px 7px;
+  transform: translate(12px, 14px);
+  box-shadow: 0 2px 7px #0003;
+}
+#peerPointer svg {
+  position: absolute;
+  left: -14px;
+  top: -16px;
+  fill: #197966;
+  color: white;
+}
+@media (max-width: 1140px) {
+  header:has(.coopButton) strong,
+  header:has(.coopButton) > i {
+    display: none;
+  }
+}

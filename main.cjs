@@ -112,18 +112,23 @@ const actions = {
       "data:image/png;base64," + (await im.png().toBuffer()).toString("base64")
     );
   },
+  recent() {
+    return recent;
+  },
   async init() {
     recent = await fs
       .readFile(path.join(dir, "recent.json"), "utf8")
       .then(JSON.parse)
       .catch(() => []);
+    if (!Array.isArray(recent) || recent.some((p) => typeof p !== "string"))
+      recent = [];
     const file = process.argv
       .slice(app.isPackaged ? 1 : 2)
       .find((x) => extensions.includes(path.extname(x).slice(1).toLowerCase()));
     return {
       recent,
       session: await fs.readFile(recovery, "utf8").catch(() => null),
-      open: file ? await read(file) : null,
+      open: file ? await read(file).catch(() => ({ unavailable: true })) : null,
       verify,
     };
   },
@@ -165,8 +170,19 @@ const actions = {
     }
     return file;
   },
+  async tiffPreview(data) {
+    return (
+      "data:image/png;base64," +
+      (await sharp(Buffer.from(data)).png().toBuffer()).toString("base64")
+    );
+  },
   async encode({ data, ext, quality }) {
     let img = sharp(Buffer.from(data));
+    if (ext === "tiff") {
+      // The default JPEG-compressed TIFF drops alpha. Decode the final bytes
+      // for Chromium, which cannot display TIFF directly.
+      return img.tiff({ compression: "deflate" }).toBuffer();
+    }
     if (ext === "jpg") img = img.flatten({ background: "white" });
     if (ext === "bmp") {
       const {
@@ -205,11 +221,21 @@ const actions = {
   paste() {
     return clipboard.readImage().toDataURL();
   },
+  async backupRecovery() {
+    // Preserve an unreadable session before any subsequent autosave.
+    await fs.copyFile(
+      recovery,
+      path.join(dir, "session-damaged-" + Date.now() + ".json"),
+    );
+  },
   recover(data) {
     return (queue = queue.catch(() => {}).then(() => atomic(recovery, data)));
   },
   quit() {
-    queue.finally(() => win.destroy());
+    queue.then(
+      () => win.destroy(),
+      () => win.destroy(),
+    );
   },
 };
 app.whenReady().then(async () => {
@@ -221,6 +247,7 @@ app.whenReady().then(async () => {
     minWidth: 880,
     minHeight: 600,
     show: !verify,
+    backgroundColor: "#22232a",
     icon: path.join(__dirname, "paint.ico"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),

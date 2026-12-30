@@ -1,6 +1,20 @@
 # Paint but Better
 
-An offline Windows x64 editor. Launch **Paint but Better Setup 0.1.0.exe** in `dist` to install it, or run **Paint but Better.exe** inside `dist/win-unpacked`. Keep the entire unpacked folder together. The build is unsigned.
+An offline Windows x64 editor. Launch **Paint but Better Setup 0.2.0.exe** in `dist` to install it, or run **Paint but Better.exe** inside `dist/win-unpacked`. Keep the entire unpacked folder together. The build is unsigned.
+
+## Draw with a friend on Windows
+
+Use this Windows build on both PCs and connect to the same local network. The apps connect directly over WebRTC without a server or internet access.
+
+1. **Host** opens a drawing, chooses **Co-op → Host a canvas → Create invite** and sends the code privately. Invites expire after three minutes.
+2. **Guest** chooses **Co-op → Join a friend**, pastes the invite, clicks **Create reply** and sends the reply back. Keep the window open.
+3. **Host** pastes that reply and clicks **Connect**. Wait for **Live** on both PCs.
+
+Share codes only with someone you trust. They include network addresses. The guest gets a flattened copy of everything visible on the host canvas. Check the canvas before sharing. Hidden layers, other tabs and the original project file stay local.
+
+Each person has a separate paint layer above the shared image. Guest paint appears above host paint. Brush, pencil, eraser, fill, gradient, picker, hand and zoom are available. Undo and redo affect your own edits. Use **Ctrl+S** to save a local layered project. **Leave** ends the session for both people and keeps the three layers editable in each app. If the connection drops, the latest changes may be missing. Save both copies before starting a fresh invite.
+
+The canvas limit is 4,096 pixels per side and 8,388,608 pixels total. If a connection fails, check that the codes belong to the same invitation and try a fresh pair on the same private network. Firewalls and Wi-Fi client isolation can prevent direct connections.
 
 ## First drawing
 
@@ -34,12 +48,14 @@ npm.cmd ci
 node node_modules/electron/install.js
 npm.cmd start
 npm.cmd test
+npm.cmd run test:coop
 npm.cmd run smoke
 npm.cmd run dist
 node smoke.cjs --packaged
+node coop-test.cjs --packaged
 ```
 
-The build type-checks TypeScript and bundles the renderer and mask worker. The smoke test uses an isolated profile, redirects native file dialogs to the test folder, and uses an in-memory clipboard. Tests write results and screenshots under `verification`.
+The build type-checks TypeScript and bundles the renderer and mask worker. The smoke test uses an isolated profile, redirects native file dialogs to the test folder, and uses an in-memory clipboard. The co-op test launches two desktop instances in isolated profiles and exchanges codes on the same computer. Tests write results and screenshots under `verification`.
 
 ## Architecture
 

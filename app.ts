@@ -19,10 +19,13 @@ import {
   resized,
   props,
 } from "./engine";
+import { prepareProject, UnsupportedProject } from "./project";
+import { Coop } from "./coop";
 import { icons } from "lucide";
 const $ = (s: string): any => document.querySelector(s);
-const desktop = (window as any).desktop,
-  call = desktop.call;
+const browser = (window as any).paintBrowser;
+const desktop = (window as any).desktop;
+const call = (desktop ?? browser).call;
 const esc = (s: any) =>
   String(s)
     .replaceAll("&", "&amp;")
@@ -187,7 +190,7 @@ function ask(
 }
 const cfg = Object.assign(
   {
-    theme: "Light",
+    theme: "Dark",
     accent: "",
     width: 1200,
     height: 800,
@@ -204,6 +207,14 @@ const cfg = Object.assign(
     palettes: {},
     hidden: [],
   },
+  browser
+    ? {
+        budget: 48,
+        ...(matchMedia("(max-width:600px) and (orientation:portrait)").matches
+          ? { width: 900, height: 1200 }
+          : {}),
+      }
+    : {},
   JSON.parse(localStorage.settings || "{}"),
 );
 const persist = () => (localStorage.settings = JSON.stringify(cfg));
@@ -217,9 +228,10 @@ function theme() {
   );
   for (let name of ["left", "contrast", "still"])
     root.classList.toggle(name, cfg[name]);
+  if (cfg.sideWidth) root.style.setProperty("--side", cfg.sideWidth + "px");
   root.style.setProperty("--a", cfg.accent);
   root.style.zoom = String(cfg.scale / 100);
-  document.body.style.height = 10000 / cfg.scale + "vh";
+  document.body.style.height = 10000 / cfg.scale + (browser ? "dvh" : "vh");
   persist();
 }
 theme();
@@ -266,6 +278,19 @@ let tool = "Brush",
   timer,
   busy = false,
   verifying = false;
+let coop: Coop | undefined;
+let room:
+  { local: any; remote: any; host: boolean; revision: number } | undefined;
+const sharedTools = [
+  "Brush",
+  "Pencil",
+  "Eraser",
+  "Fill",
+  "Gradient",
+  "Picker",
+  "Hand",
+  "Zoom",
+];
 const layers = (): any[] => cv.getObjects();
 const all = () => composite(layers(), doc.w, doc.h);
 const zoom = () => cv.getZoom();
@@ -336,6 +361,7 @@ function color(hex = fg, sync = true) {
             .join(",")
         : [h, s * 100, v * 100].map(Math.round).join(",");
   $("#alpha").value = alpha;
+  if (browser) document.documentElement.style.setProperty("--ink-color", fg);
 }
 function swap() {
   let c = fg;
@@ -504,14 +530,16 @@ function view(
   $("#zoom input").value = Math.log2(z);
   $("#percent").textContent = +(z * 100).toFixed(1) + "%";
   doc.view = [z, x, y];
+  if (room) positionPeer();
   drawOverlay();
   cv.requestRenderAll();
 }
 function fit(actual = false) {
+  const margin = browser && cv.width < 900 ? 32 : 82;
   const z = actual
     ? 1
     : clamp(
-        Math.min((cv.width - 82) / doc.w, (cv.height - 82) / doc.h),
+        Math.min((cv.width - margin) / doc.w, (cv.height - margin) / doc.h),
         0.01,
         64,
       );
@@ -645,12 +673,24 @@ function activate(o: any) {
   if (o && tool === "Move" && !o.locked && o.visible) cv.setActiveObject(o);
   cv.requestRenderAll();
 }
-function record(label: string, dirty?: number[]) {
+// Store both sides of a geometry edit. Ordinary drawing undo keeps the user's current view.
+function fitAndRecord(label: string) {
+  const before = doc.view;
+  fit();
+  record(label, undefined, { before, after: doc.view });
+}
+function record(
+  label: string,
+  dirty?: number[],
+  framing?: { before: number[]; after: number[] },
+) {
   if (!doc || busy) return;
+  if (room && active === room.local) coop?.changed(dirty);
   if (dirty || !active?.tiles) active?.invalidate?.(dirty);
   doc.log.splice(doc.pos + 1);
   const state = {
     label,
+    framing,
     w: doc.w,
     h: doc.h,
     guides: [...guides],
@@ -688,6 +728,11 @@ function jump(pos: number) {
   const state = doc.log[pos];
   if (!state) return;
   busy = true;
+  let frame = doc.view;
+  for (let i = doc.pos; i > pos; i--)
+    frame = doc.log[i].framing?.before ?? frame;
+  for (let i = doc.pos + 1; i <= pos; i++)
+    frame = doc.log[i].framing?.after ?? frame;
   doc.pos = pos;
   guides = state.guides;
   doc.w = state.w;
@@ -700,7 +745,8 @@ function jump(pos: number) {
   activate(state.active);
   busy = false;
   doc.serialized = null;
-  view(...doc.view);
+  view(...frame);
+  if (room) coop?.changed();
   refresh();
   recoverSoon();
 }
@@ -716,16 +762,29 @@ function project() {
     active: layers().indexOf(active),
   };
 }
+let recoveryBlocked = false;
 function recoverSoon() {
   clearTimeout(timer);
-  if (!verifying && !recovering) timer = setTimeout(recover, 2200);
+  if (!verifying && !recovering)
+    timer = setTimeout(
+      () =>
+        recover().catch(() =>
+          toast(
+            "Automatic recovery could not save. Please save your project manually.",
+          ),
+        ),
+      2200,
+    );
 }
 async function recover() {
-  if (verifying) return;
+  if (verifying || recoveryBlocked || recovering) return;
   if (
     doc &&
     !doc.serialized &&
-    (cfg.restore || dirty() || (cv.getActiveObject() as any)?.isEditing)
+    (cfg.restore ||
+      dirty() ||
+      (cv.getActiveObject() as any)?.isEditing ||
+      !!(cv as any)._currentTransform)
   )
     doc.serialized = project();
   await call(
@@ -804,28 +863,47 @@ function create(
   refresh();
 }
 async function openProject(p: any, file?: string) {
-  if (p.format !== "PBB1") throw Error("Unknown project");
-  dimensions(p.w, p.h);
-  create(
-    p.w,
-    p.h,
-    p.name,
-    await Promise.all(p.layers.map(deserialize)),
-    file,
-    p.active,
-    p.guides || [],
+  const objects = await prepareProject(p);
+  create(p.w, p.h, p.name, objects, file, p.active, p.guides || []);
+}
+function openError(error: unknown) {
+  if (error instanceof UnsupportedProject)
+    return toast(
+      "This project uses an unsupported version or layer. Try a newer version of Paint but Better.",
+    );
+  toast(
+    "Could not open this project. It may be damaged or incomplete. Try another copy.",
   );
 }
-async function open(data?: any) {
-  const entry = data || (await call("open"));
-  if (!entry) return;
-  if (entry.data.startsWith("data:")) {
+async function open(data?: any, index?: number) {
+  let entry;
+  try {
+    entry = data ?? (await call("open", index));
+    if (!entry) return;
+    if (entry.unavailable) throw Error();
+  } catch {
+    return toast(
+      "Could not read the file. Check its location and access permissions.",
+    );
+  }
+  if (/\.pbb$/i.test(entry.name)) {
+    try {
+      await openProject(JSON.parse(entry.data), entry.file);
+    } catch (error) {
+      openError(error);
+    }
+    return;
+  }
+  try {
     const el = await loadImage(entry.data);
     create(el.width, el.height, entry.name, [raster(el, entry.name)]);
-  } else await openProject(JSON.parse(entry.data), entry.file);
+  } catch {
+    toast("Could not open this image. Check the format or try another copy.");
+  }
 }
 async function save(as = false) {
   finishText();
+  const revision = room?.revision;
   const d = doc,
     state = d.log[d.pos],
     p = project();
@@ -834,15 +912,20 @@ async function save(as = false) {
     ext: "pbb",
     file: as ? undefined : d.file,
     data: JSON.stringify(p),
+  }).catch(() => {
+    toast(
+      "Could not save the project. Choose a writable folder and try again.",
+    );
+    return null;
   });
   if (path) {
     d.file = path;
     d.name = path.split(/[\\/]/).pop();
-    d.saved = state;
+    if (revision === room?.revision) d.saved = state;
     d.serialized = null;
     refresh();
     recoverSoon();
-    toast("Project saved");
+    toast(browser ? "Project download requested" : "Project saved");
   }
   return !!path;
 }
@@ -990,7 +1073,8 @@ async function groupLayers() {
   const members = list.filter((o, i) => v[i + 1 + " · " + o.label]);
   if (!members.length) return;
   const at = layers().indexOf(members[0]);
-  for (const o of members) {
+  // Moving each member to the top index requires bottom-to-top iteration.
+  for (const o of members.reverse()) {
     o.folder = v.Name;
     cv.moveObjectTo(o, at);
   }
@@ -1003,6 +1087,10 @@ function panel() {
   p.replaceChildren();
   bar.replaceChildren();
   g.replaceChildren();
+  if (room) {
+    showParticipants(p);
+    return;
+  }
   for (let name of ["Layers", "History", "Brushes"])
     btn(
       g,
@@ -1041,6 +1129,7 @@ function panel() {
         () => {
           setBrush(key);
           choose("Brush");
+          panel();
         },
         key,
         key === brush ? "on" : "",
@@ -1270,7 +1359,7 @@ function rail() {
   const r = $("#rail");
   r.replaceChildren();
   for (const [key, name] of Object.entries(tools)) {
-    if (cfg.hidden.includes(key)) continue;
+    if (room ? !sharedTools.includes(key) : cfg.hidden.includes(key)) continue;
     if (["Brush", "Text", "Hand"].includes(key))
       r.append(document.createElement("i"));
     btn(
@@ -1303,6 +1392,7 @@ async function saveBrush() {
     cfg.presets[v.Name] = { ...prefs, base: prefs.base || brush };
     setBrush(v.Name);
     choose("Brush");
+    panel();
   }
 }
 function finishText() {
@@ -1336,6 +1426,8 @@ function choose(name: string) {
   cursor.style.display = "none";
   activate(active);
   rail();
+  if (browser)
+    $("#rail .on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
   contextual();
   drawOverlay();
 }
@@ -1480,7 +1572,7 @@ function contextual() {
   if (["Lasso", "Wand", "Selection"].includes(tool)) {
     control(
       "Mode",
-      options(selectMode, ["Replace", "Add", "Subtract"]),
+      options(selectMode, ["Replace", "Add", "Subtract", "Intersect"]),
       (v) => (selectMode = v),
     );
     control("Transparent", transparent, (v) => (transparent = v));
@@ -1714,8 +1806,13 @@ function setMask(m: HTMLCanvasElement, mode = selectMode) {
     const prev = maskOf(),
       c = context(prev);
     c.globalCompositeOperation =
-      mode === "Add" ? "source-over" : "destination-out";
+      mode === "Add"
+        ? "source-over"
+        : mode === "Intersect"
+          ? "destination-in"
+          : "destination-out";
     c.drawImage(m, 0, 0);
+    c.globalCompositeOperation = "source-over";
     m = prev;
   }
   const { width: w, height: h } = m,
@@ -1805,12 +1902,23 @@ async function bytes(el: HTMLCanvasElement): Promise<Uint8Array> {
   );
 }
 async function copy(cut = false) {
-  await call("copy", await bytes(selected(!cut)));
+  const state = doc.log[doc.pos],
+    layer = active,
+    area = selection;
+  try {
+    await call("copy", await bytes(selected(!cut)));
+  } catch {
+    return toast("Could not copy the image. Try again.");
+  }
   if (cut) {
+    if (state !== doc.log[doc.pos] || layer !== active || area !== selection)
+      return toast(
+        "Copied only. The selection changed before the cut finished.",
+      );
     if (selection) clearSelected();
     else remove();
   }
-  toast("Copied to clipboard");
+  toast(browser ? "Copied inside Paint" : "Copied to clipboard");
 }
 async function paste() {
   const data = await call("paste");
@@ -1825,8 +1933,11 @@ async function paste() {
     doc.h = Math.max(el.height, doc.h);
   }
   deselect();
-  insert(raster(el, "Pasted image"), "Paste", true);
-  fit();
+  const pasted = setup(raster(el, "Pasted image"));
+  cv.add(pasted);
+  activate(pasted);
+  choose("Move");
+  fitAndRecord("Paste");
 }
 function flood(image: ImageData, x: number, y: number) {
   if (image.width * image.height < 1500000)
@@ -1858,7 +1969,13 @@ async function fill(p, right) {
     mode = tool;
   const data = ctx.getImageData(0, 0, doc.w, doc.h),
     mask = await flood(data, Math.floor(p.x), Math.floor(p.y));
-  if (doc.log[doc.pos] !== state || layer !== active || tool !== mode) return;
+  if (
+    coop?.leaving ||
+    doc.log[doc.pos] !== state ||
+    layer !== active ||
+    tool !== mode
+  )
+    return;
   const a = bitmap(doc.w, doc.h),
     c = context(a),
     im = c.createImageData(doc.w, doc.h);
@@ -1979,6 +2096,15 @@ function dab(p: any, e: any) {
     c.fill();
   }
   c.restore();
+  if (room) {
+    const margin = r + 4;
+    coop?.changed([
+      Math.min(prev.x, q.x) - margin,
+      Math.min(prev.y, q.y) - margin,
+      Math.max(prev.x, q.x) + margin,
+      Math.max(prev.y, q.y) + margin,
+    ]);
+  }
   active.invalidate?.(s.bounds);
   s.last = q;
   cv.requestRenderAll();
@@ -1992,6 +2118,67 @@ function box(a, b) {
     w: clamp(Math.round(Math.max(a.x, b.x)) - x, 1, doc.w - x),
     h: clamp(Math.round(Math.max(a.y, b.y)) - y, 1, doc.h - y),
   };
+}
+if (browser) {
+  // In Hand mode, keep multi-touch navigation independent of Fabric transforms.
+  const points = new Map<number, { x: number; y: number }>();
+  const surface = cv.upperCanvasEl;
+  function gesture() {
+    const [a, b = a] = Array.from(points.values());
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      d: Math.hypot(a.x - b.x, a.y - b.y),
+    };
+  }
+  for (const event of [
+    "pointerdown",
+    "pointermove",
+    "pointerup",
+    "pointercancel",
+    "lostpointercapture",
+  ] as const) {
+    surface.addEventListener(
+      event,
+      (e: PointerEvent) => {
+        if (
+          !points.has(e.pointerId) &&
+          !(
+            event === "pointerdown" &&
+            tool === "Hand" &&
+            e.pointerType === "touch"
+          )
+        )
+          return;
+        e.stopImmediatePropagation();
+        const r = surface.getBoundingClientRect();
+        const point = {
+          x: ((e.clientX - r.left) * cv.width) / r.width,
+          y: ((e.clientY - r.top) * cv.height) / r.height,
+        };
+        if (event === "pointerdown") {
+          points.set(e.pointerId, point);
+          surface.setPointerCapture(e.pointerId);
+          return;
+        }
+        if (event !== "pointermove") {
+          points.delete(e.pointerId);
+          return;
+        }
+        const start = gesture();
+        points.set(e.pointerId, point);
+        const end = gesture();
+        const z = clamp(zoom() * (start.d ? end.d / start.d : 1), 0.01, 64);
+        const [, , , , x, y] = cv.viewportTransform;
+        view(
+          z,
+          end.x - ((start.x - x) * z) / zoom(),
+          end.y - ((start.y - y) * z) / zoom(),
+        );
+      },
+      true,
+    );
+  }
 }
 function panEvent(e) {
   return space || tool === "Hand" || e.button === 1;
@@ -2007,7 +2194,7 @@ cv.upperCanvasEl.addEventListener(
   true,
 );
 cv.on("mouse:down", ({ e, scenePoint: p, target }: any) => {
-  if (stroke || busy) return;
+  if (stroke || busy || coop?.leaving) return;
   if (panEvent(e)) {
     stroke = {
       mode: "Pan",
@@ -2101,8 +2288,14 @@ function constrained(p, e, a = stroke.p) {
   return { x: p.x, y: a.y + Math.abs(p.x - a.x) * (p.y < a.y ? -1 : 1) };
 }
 cv.on("mouse:move", ({ e, scenePoint: p, viewportPoint: v }: any) => {
+  if (room) coop?.point(p.x, p.y);
   status(p);
-  if (["Brush", "Pencil", "Eraser"].includes(tool) && !space && !alt) {
+  if (
+    e.pointerType !== "touch" &&
+    ["Brush", "Pencil", "Eraser"].includes(tool) &&
+    !space &&
+    !alt
+  ) {
     const d = Math.max(2, prefs.size * zoom()) + "px";
     Object.assign(cursor.style, {
       display: "block",
@@ -2138,7 +2331,10 @@ cv.on("mouse:move", ({ e, scenePoint: p, viewportPoint: v }: any) => {
     cv.requestRenderAll();
   }
 });
-cv.upperCanvasEl.onpointerleave = () => (cursor.style.display = "none");
+cv.upperCanvasEl.onpointerleave = () => {
+  cursor.style.display = "none";
+  coop?.point(-1, -1);
+};
 cv.on("mouse:up", ({ scenePoint: p, e }: any) => {
   cv.skipTargetFind = tool !== "Move";
   if (!stroke) return;
@@ -2230,12 +2426,14 @@ for (const event of [
     doc.serialized = null;
     recoverSoon();
   });
-cv.on("object:modified", ({ target }) => {
+cv.on("object:modified", ({ target, transform }) => {
   active = target;
-  record("Transform");
+  record(target instanceof F.IText && !transform ? "Edit text" : "Transform");
 });
 cv.on("object:moving", ({ target: o }) => {
   if (!snap) return;
+  // Fabric emits moving before refreshing the cached corners.
+  o.setCoords();
   const b = o.getBoundingRect();
   for (const [k, n, w, v] of [
     ["left", b.left, b.width, doc.w],
@@ -2255,12 +2453,6 @@ cv.on("object:moving", ({ target: o }) => {
 cv.on("text:changed", () => {
   doc.serialized = null;
   recoverSoon();
-});
-cv.on("text:editing:exited", ({ target }) => {
-  if (!busy) {
-    active = target;
-    record("Edit text");
-  }
 });
 function flip(key: string) {
   if (editable()) {
@@ -2326,19 +2518,21 @@ function crop() {
   doc.w = w;
   doc.h = h;
   deselect();
-  fit();
-  record("Crop");
+  fitAndRecord("Crop");
 }
-function orient(angle: number, mirror = false) {
+function orient(angle: number, mirror = false, vertical = false) {
   cv.discardActiveObject();
   const { w, h } = doc;
   for (const o of layers()) {
     const center = o.getCenterPoint();
     if (mirror) {
-      o.flipX = !o.flipX;
+      if (vertical) o.flipY = !o.flipY;
+      else o.flipX = !o.flipX;
       o.angle = -o.angle;
       o.setPositionByOrigin(
-        new F.Point(w - center.x, center.y),
+        vertical
+          ? new F.Point(center.x, h - center.y)
+          : new F.Point(w - center.x, center.y),
         "center",
         "center",
       );
@@ -2359,8 +2553,7 @@ function orient(angle: number, mirror = false) {
     doc.h = w;
   }
   deselect();
-  fit();
-  record(mirror ? "Mirror" : "Rotate");
+  fitAndRecord(mirror ? "Mirror" : "Rotate");
 }
 async function resize(mode = "Resize image") {
   const image = mode === "Resize image",
@@ -2389,11 +2582,13 @@ async function resize(mode = "Resize image") {
             options(pixel ? "Pixel" : "High quality", [
               "Pixel",
               "Bilinear",
-              "Bicubic",
+              ...(browser ? [] : ["Bicubic"]),
               "High quality",
             ]),
           ) +
-          "<small>Pixel keeps sharp edges. Bilinear is fast. Bicubic and high quality smooth photos.</small>"
+          (browser
+            ? "<small>Choose Pixel for sharp edges and High quality for photos.</small>"
+            : "<small>Pixel keeps sharp edges. Bilinear is fast. Bicubic and high quality smooth photos.</small>")
         : blank
           ? field("Transparent", false)
           : "<small>Anchored at the top left. Objects outside the canvas remain in the project.</small>"),
@@ -2468,8 +2663,7 @@ async function resize(mode = "Resize image") {
   doc.w = W;
   doc.h = H;
   deselect();
-  fit();
-  record(mode);
+  fitAndRecord(mode);
 }
 const effects = [
   "Brightness",
@@ -2554,11 +2748,15 @@ async function exportImage() {
   finishText();
   const original = all();
   let id = 0,
+    previewUrl = "",
     encoded: any,
     latest: Promise<any>;
   const v = await ask(
     "Export image",
-    field("Format", ["PNG", "JPG", "WebP", "BMP", "TIFF", "GIF"]) +
+    field(
+      "Format",
+      browser?.formats ?? ["PNG", "JPG", "WebP", "BMP", "TIFF", "GIF"],
+    ) +
       field("Scale", ["1×", "2×", "4×", "8×", "16×"]) +
       field("Quality", 92, 1, 100) +
       '<img id="preview" alt="Flattened image preview"><small id="estimate"></small><p>Exports visible pixels only. For redaction, cover sensitive content with opaque black and share only the flattened export.</p>',
@@ -2578,46 +2776,63 @@ async function exportImage() {
             ? data
             : await call("encode", { data, ext, quality: a.Quality });
         if (ticket !== id) return;
+        const preview =
+          ext === "tiff" ? await call("tiffPreview", result) : result;
+        if (ticket !== id) return;
         encoded = result;
-        if ($("#preview").src.startsWith("blob:"))
-          URL.revokeObjectURL($("#preview").src);
-        $("#preview").src =
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl =
           ext === "tiff"
-            ? out.toDataURL()
+            ? preview
             : URL.createObjectURL(
-                new Blob([new Uint8Array(result)], {
-                  type: "image/" + (ext === "jpg" ? "jpeg" : ext),
+                new Blob([new Uint8Array(preview)], {
+                  type:
+                    "image/" +
+                    (ext === "jpg" ? "jpeg" : ext === "tiff" ? "png" : ext),
                 }),
               );
+        $("#preview").src = previewUrl;
         $("#estimate").textContent =
           out.width +
           " × " +
           out.height +
           " px · " +
-          (result.length / 1024).toFixed(1) +
+          (encoded.length / 1024).toFixed(1) +
           " KB";
-      })();
+      })().catch(() => {
+        if (ticket !== id) return;
+        encoded = null;
+        $("#preview")?.removeAttribute("src");
+        if ($("#estimate"))
+          $("#estimate").textContent =
+            "Cannot encode this image. Try a smaller scale or another format.";
+      });
     },
   );
-  if ($("#preview")?.src.startsWith("blob:"))
-    URL.revokeObjectURL($("#preview").src);
-  if (!v) {
-    id++;
-    return;
+  if (!v) id++;
+  else await latest!;
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  if (!v) return;
+  if (!encoded)
+    return toast(
+      "Could not export the image. Try a smaller scale or another format.",
+    );
+  try {
+    const path = await call("save", {
+      data: encoded,
+      name: doc.name.replace(/\.[^.]+$/, ""),
+      ext: v.Format.toLowerCase(),
+    });
+    if (path) toast((browser ? "Download requested for " : "Exported ") + path);
+  } catch {
+    toast("Could not save the image. Choose a writable folder and try again.");
   }
-  await latest!;
-  const path = await call("save", {
-    data: encoded,
-    name: doc.name.replace(/\.[^.]+$/, ""),
-    ext: v.Format.toLowerCase(),
-  });
-  if (path) toast("Exported " + path);
 }
 async function settings() {
   const v = await ask(
     "Preferences",
     field("Theme", options(cfg.theme, ["Light", "Dark", "System"])) +
-      field("Accent HEX", cfg.accent || "#6851e9") +
+      field("Accent HEX", cfg.accent || "") +
       field("Left-handed", cfg.left) +
       field("High contrast", cfg.contrast) +
       field("Reduce motion", cfg.still) +
@@ -2669,12 +2884,11 @@ const menus: any = {
     New: () => resize("New"),
     Open: () => open(),
     "Open recent": async () => {
-      const { recent } = await call("init");
+      const recent = await call("recent");
       if (!recent.length) return toast("No recent projects");
       const v = await ask("Open recent", field("File", recent), "Open");
       if (v) {
-        const d = await call("open", recent.indexOf(v.File));
-        if (d) open(d);
+        await open(undefined, recent.indexOf(v.File));
       }
     },
     "Save project": () => save(),
@@ -2740,7 +2954,8 @@ const menus: any = {
       cfg.scale = 100;
       cfg.left = false;
       cfg.accent = "";
-      cfg.theme = "Light";
+      cfg.theme = "Dark";
+      delete cfg.sideWidth;
       document.documentElement.style.removeProperty("--side");
       theme();
       rail();
@@ -2758,11 +2973,7 @@ const menus: any = {
     "Rotate right": () => orient(90),
     "Rotate left": () => orient(-90),
     "Flip image horizontally": () => orient(0, true),
-    "Flip image vertically": () => {
-      orient(0, true);
-      orient(90);
-      orient(90);
-    },
+    "Flip image vertically": () => orient(0, true, true),
   },
   Layer: {
     "New layer": addLayer,
@@ -2829,9 +3040,92 @@ const menus: any = {
       ),
   },
 };
+if (browser) {
+  // No desktop file paths, Sharp or native clipboard in the browser.
+  delete menus.File["Open recent"];
+  delete menus.File["Save as"];
+  delete menus.Effects;
+  delete menus.View["Toggle panels"];
+  menus.Help["Using Paint but Better"] = () =>
+    ask(
+      "Paint on your phone",
+      "<p>Draw with a finger or pen. Swipe the tool and settings bars for more choices. Use Hand to pan or pinch, and Fit to recenter.</p><p>Tap the color circle for colors, layers and brush presets. Copy and paste stay in this tab.</p><p>Save downloads an editable .pbb copy. Export downloads an image. Keep your own copies because browsers can clear local drafts.</p>",
+      "Done",
+    );
+  const header = $("header");
+  const launcher = btn(
+    header,
+    "Menu",
+    "Main menu",
+    (_, anchor) =>
+      popup(
+        anchor,
+        Object.fromEntries(
+          Object.entries(menus).map(([name, items]) => [
+            name,
+            () => popup(anchor, items),
+          ]),
+        ),
+      ),
+    "",
+    "compact",
+    22,
+  );
+  header.prepend(launcher);
+  const toggle = btn(
+    header,
+    "",
+    "Colors and layers",
+    () => document.body.classList.toggle("showPanel"),
+    "",
+    "compact",
+  );
+  toggle.id = "colorsToggle";
+  const dismiss = btn(
+    $("#side"),
+    "X",
+    "Close panel",
+    () => document.body.classList.remove("showPanel"),
+    "Done",
+  );
+  dismiss.id = "dismissPanel";
+  $("#side").prepend(dismiss);
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (
+        document.body.classList.contains("showPanel") &&
+        !$("#side").contains(e.target) &&
+        !toggle.contains(e.target as Node) &&
+        !dialog.open &&
+        !menu.contains(e.target)
+      ) {
+        document.body.classList.remove("showPanel");
+        if (stage.contains(e.target)) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      }
+    },
+    true,
+  );
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden)
+      recover().catch(() =>
+        toast("Save a project copy. Browser storage is unavailable."),
+      );
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (docs.some((d) => dirty(d))) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  });
+}
 for (const [name, items] of Object.entries(menus))
   btn($("#menus"), "", name, (_, b) => popup(b, items), name);
 const commands = Object.assign({}, ...Object.values(menus));
+if (browser) commands["Save as"] = commands["Save project"];
 for (const [name, key] of [
   ["FilePlus2", "New"],
   ["FolderOpen", "Open"],
@@ -2853,6 +3147,151 @@ for (const [name, key] of [
   );
   b.id = key.toLowerCase();
 }
+// Co-op owns a separate three-layer document. During the session only the
+// local paint layer is mutable from the editor. The peer receives no project JSON.
+let partnerPoint = [-1, -1],
+  cursorTimer = 0,
+  refreshTimer = 0;
+function positionPeer() {
+  const el = $("#peerPointer"),
+    [x, y] = partnerPoint;
+  if (!el) return;
+  el.hidden = !room || x < 0 || y < 0 || x > doc.w || y > doc.h;
+  el.style.left = cv.viewportTransform[4] + x * zoom() + "px";
+  el.style.top = cv.viewportTransform[5] + y * zoom() + "px";
+}
+function showParticipants(p: HTMLElement) {
+  if (!room) return;
+  p.innerHTML =
+    '<div class="coLive"><strong>Drawing together</strong><small>Local network · 2 people</small></div>';
+  for (const obj of layers().reverse()) {
+    const row = document.createElement("div");
+    row.className = "row" + (obj === room.local ? " on" : "");
+    row.innerHTML = icon(obj === room.local ? "Brush" : "Lock", 15);
+    const thumb = composite(
+      [obj],
+      doc.w,
+      doc.h,
+      0,
+      0,
+      Math.min(40 / doc.w, 30 / doc.h),
+    );
+    thumb.className = "thumb";
+    row.append(
+      thumb,
+      document.createTextNode(obj.label + (obj === room.local ? " · You" : "")),
+    );
+    p.append(row);
+  }
+  p.insertAdjacentHTML(
+    "beforeend",
+    '<p class="coNote">Each person paints, erases and undoes on their own layer. Guest strokes appear above host strokes.</p><p class="coNote">Save a project copy anytime. Leave to keep all three layers and use the full editor.</p>',
+  );
+}
+if (desktop) {
+  const marker = document.createElement("div");
+  marker.id = "peerPointer";
+  marker.hidden = true;
+  stage.append(marker);
+  const invite = btn(
+    $("#quick"),
+    "Users",
+    "Co-op",
+    () => {
+      if (stroke || busy || dialog.open || !doc) return;
+      finishText();
+      menu.hidden = true;
+
+      coop!.show();
+    },
+    "Co-op",
+    "coopButton",
+  );
+  $("#quick").insertBefore(invite, $("#export"));
+  function lock(on: boolean) {
+    document.body.classList.toggle("cooperative", on);
+    for (const id of ["#tabs", "#menus", "#new", "#open", "#preferences"])
+      $(id).inert = on;
+    invite.disabled = false;
+    invite.innerHTML = icon(on ? "LogOut" : "Users") + (on ? "Leave" : "Co-op");
+    invite.title = on ? "Leave co-op and keep a local copy" : "Co-op";
+    invite.setAttribute("aria-label", on ? "Leave co-op" : "Co-op");
+  }
+  coop = new Coop({
+    size: () => [doc.w, doc.h],
+    capture: () => all(),
+    ready: (base, host) => {
+      const { width: w, height: h } = base;
+      const background = raster(base, "Shared canvas"),
+        a = empty(w, h, "Host"),
+        b = empty(w, h, "Guest");
+      const local = host ? a : b,
+        remote = host ? b : a;
+      create(
+        w,
+        h,
+        "Co-op painting",
+        [background, a, b],
+        undefined,
+        host ? 1 : 2,
+      );
+      room = { local, remote, host, revision: 0 };
+      doc.saved = null;
+      doc.serialized = null;
+      group = "Layers";
+      marker.innerHTML = icon("MousePointer2", 18) + (host ? "Guest" : "Host");
+      lock(true);
+      rail();
+      refresh();
+      recoverSoon();
+      return { local: source(local), remote: source(remote) };
+    },
+    paint: (rect) => {
+      if (!room) return;
+      room.revision++;
+      room.remote.invalidate?.(rect);
+      doc.serialized = null;
+      doc.saved = null;
+      cv.requestRenderAll();
+      recoverSoon();
+      if (!refreshTimer)
+        refreshTimer = window.setTimeout(() => {
+          refreshTimer = 0;
+          if (room) refresh();
+        }, 180);
+    },
+    cursor: (x, y) => {
+      partnerPoint = [x, y];
+      positionPeer();
+      clearTimeout(cursorTimer);
+      cursorTimer = window.setTimeout(() => (marker.hidden = true), 2400);
+    },
+    ending: () => {
+      invite.disabled = true;
+      invite.textContent = "Ending…";
+      $("#undo").inert = $("#redo").inert = true;
+    },
+    ended: (reason) => {
+      if (!room) return;
+      // While live, every local undo state shares the same peer canvas. Freeze
+      // its final pixels into each state so later offline edits undo correctly.
+      const remote = room.remote;
+      remote.tiles = null;
+      const final = snapshot(remote);
+      for (const state of doc.log)
+        state.layers = state.layers.map((s) => (s.o === remote ? final : s));
+      room = undefined;
+      partnerPoint = [-1, -1];
+      marker.hidden = true;
+      $("#undo").inert = $("#redo").inert = false;
+      lock(false);
+      rail();
+      refresh();
+      recoverSoon();
+      toast(reason + " Your copy is in this tab.");
+    },
+  });
+}
 const zbar = $("#zoom");
 btn(zbar, "Minus", "Zoom out", () => scale(zoom() / 1.25));
 zbar.insertAdjacentHTML(
@@ -2866,14 +3305,15 @@ btn(zbar, "Maximize", "Fit canvas", () => fit());
 $("#resize").onpointerdown = (e) => {
   e.target.setPointerCapture(e.pointerId);
   e.target.onpointermove = (f) => {
-    if (f.buttons)
-      document.documentElement.style.setProperty(
-        "--side",
-        clamp(cfg.left ? f.clientX : innerWidth - f.clientX, 225, 420) + "px",
-      );
+    if (!f.buttons) return;
+    const distance = cfg.left ? f.clientX : innerWidth - f.clientX;
+    cfg.sideWidth = clamp(Math.round((distance * 100) / cfg.scale), 225, 420);
+    document.documentElement.style.setProperty("--side", cfg.sideWidth + "px");
   };
+  e.target.onlostpointercapture = persist;
 };
 window.onkeydown = (e) => {
+  if (coop?.open || coop?.leaving) return;
   if (
     dialog.open ||
     /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName) ||
@@ -2908,9 +3348,11 @@ window.onkeydown = (e) => {
     return;
   }
   if (stroke) return;
+  if (room && (k === "Tab" || k === "Delete" || k.startsWith("Arrow"))) return;
   if (k === "Tab" && !e.ctrlKey && !e.shiftKey && e.target === document.body) {
     e.preventDefault();
-    menus.View["Toggle panels"]();
+    if (browser) document.body.classList.toggle("showPanel");
+    else menus.View["Toggle panels"]();
     return;
   }
   if (k === "Enter") {
@@ -2952,6 +3394,20 @@ window.onkeydown = (e) => {
         );
   if (action) {
     e.preventDefault();
+    if (
+      room &&
+      ![
+        ...sharedTools,
+        "Swap colors",
+        "Undo",
+        "Redo",
+        "Save project",
+        "Save as",
+        "Export",
+        "Grid",
+      ].includes(action)
+    )
+      return;
     if (Object.hasOwn(tools, action)) choose(action);
     else commands[action]?.();
   }
@@ -2966,16 +3422,33 @@ window.onblur = () => {
 window.ondragover = (e) => e.preventDefault();
 window.ondrop = async (e) => {
   e.preventDefault();
+  if (room || coop?.open) return;
   for (const f of e.dataTransfer!.files) {
-    if (f.name.endsWith(".pbb")) await openProject(JSON.parse(await f.text()));
-    else {
-      const reader = new FileReader();
-      reader.onload = () => open({ name: f.name, data: reader.result });
-      reader.readAsDataURL(f);
+    try {
+      const data = /\.pbb$/i.test(f.name)
+        ? await f.text()
+        : await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(f);
+          });
+      await open({ name: f.name, data });
+    } catch {
+      toast("Could not read the dropped file. Try opening it from File.");
     }
   }
 };
-desktop.closing(async () => {
+desktop?.closing(async () => {
+  if (coop?.open) {
+    $("#coopDialog").dispatchEvent(new Event("cancel"));
+    return;
+  }
+  if (room) {
+    coop?.show();
+    toast("Ending co-op. Your drawing stays in this tab.");
+    return;
+  }
   if (dialog.open) return;
   finishText();
   if (
@@ -2987,7 +3460,18 @@ desktop.closing(async () => {
     ))
   )
     return;
-  await recover();
+  try {
+    await recover();
+  } catch {
+    if (
+      !(await ask(
+        "Recovery failed",
+        "Automatic recovery could not save. Cancel to save your project manually.",
+        "Close anyway",
+      ))
+    )
+      return;
+  }
   call("quit");
 });
 async function start() {
@@ -2999,8 +3483,16 @@ async function start() {
     await verify();
     return;
   }
-  if (initial.session) {
-    const files = JSON.parse(initial.session);
+  let damaged = false;
+  if (initial.session !== null) {
+    let files: any[] = [];
+    try {
+      const parsed = JSON.parse(initial.session);
+      if (!Array.isArray(parsed)) throw Error();
+      files = parsed;
+    } catch {
+      damaged = true;
+    }
     if (
       files.length &&
       (cfg.restore ||
@@ -3012,12 +3504,29 @@ async function start() {
         )))
     ) {
       const blank = doc;
-      for (let p of files) {
-        await openProject(p);
-        doc.saved = null;
+      for (const p of files) {
+        try {
+          await openProject(p);
+          doc.saved = null;
+        } catch {
+          damaged = true;
+        }
       }
-      docs.splice(docs.indexOf(blank), 1);
+      if (doc !== blank && !dirty(blank)) docs.splice(docs.indexOf(blank), 1);
       refresh();
+    }
+    if (damaged) {
+      try {
+        await call("backupRecovery");
+        toast(
+          "Some recovery data was damaged or unsupported. The original session was backed up.",
+        );
+      } catch {
+        recoveryBlocked = true;
+        toast(
+          "Could not back up the damaged session. Automatic recovery is paused. Save your work manually.",
+        );
+      }
     }
   }
   if (initial.open) await open(initial.open);
@@ -3027,7 +3536,7 @@ async function start() {
 start().catch((e) => {
   console.error(e.stack);
   toast(e);
-  call("verify", { report: "Startup", error: e.stack });
+  if (!browser) call("verify", { report: "Startup", error: e.stack });
 });
 
 async function verify() {

@@ -4,7 +4,7 @@
 
 **Paint but Better · A drawing and image editor for Windows and the web**
 
-Draw in layers, paint one pixel at a time, or mark up a screenshot. Your artwork stays on your device.
+Draw in layers, paint one pixel at a time, or mark up a screenshot. Work offline or [draw with a friend on Windows](docs/GUIDE.md#draw-with-a-friend-on-windows).
 
 [Get started](#get-started)  ·  [Try the samples](#try-the-samples)  ·  [Mobile preview](#mobile-preview)  ·  [Windows guide](docs/GUIDE.md)
 
@@ -53,6 +53,8 @@ Open [the local editor](http://127.0.0.1:4173/) on the development computer. To 
 
 ### Windows desktop
 
+For two-person LAN co-op, use the same Windows build on two PCs on the same local network. Open **Co-op** to exchange an invite and reply privately. Each person paints on their own layer and can save the result.
+
 ```powershell
 git clone --branch main https://github.com/Xuneza/vibepaint.git
 cd vibepaint
@@ -61,7 +63,7 @@ node node_modules/electron/install.js
 npm.cmd start
 ```
 
-Run `npm.cmd run dist` to create the Windows x64 installer in `dist`. The original `main` editor uses a light theme by default. The `web` branch also contains the newer Windows fixes and dark default. For transparent artwork on the original build, use PNG.
+Run `npm.cmd run dist` to create the Windows x64 installer in `dist`. The desktop editor defaults to dark mode. See the [Windows guide](docs/GUIDE.md) for controls and troubleshooting.
 
 <details>
 <summary><strong>Quick keyboard reference</strong></summary>
