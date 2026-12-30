@@ -1,54 +1,81 @@
-# Paint but Better
+<div align="center">
 
-An offline Windows x64 editor. Launch **Paint but Better Setup 0.1.0.exe** in `dist` to install it, or run **Paint but Better.exe** inside `dist/win-unpacked`. Keep the entire unpacked folder together. The build is unsigned.
+<img src="docs/media/vibepaint.svg" width="345" alt="VibePaint" />
 
-## First drawing
+**Paint but Better · A drawing and image editor for Windows and the web**
 
-Start drawing on Layer 1. The locked white background is separate. Toggle its eye to expose transparency. Pick a swatch with the left mouse button or right-click to set the secondary color. Use X to swap them. The field next to the color value sets opacity from 0 to 100.
+Draw in layers, paint one pixel at a time, or mark up a screenshot. Your artwork stays on your device.
 
-- B selects the brush, P the pencil, E the eraser and G the fill tool. Brackets resize the tip. Hold Alt to sample and Space to pan. Scroll to zoom toward the cursor.
-- For sprites, switch on Pixel mode, zoom in to see the grid and choose Pixel sampling during resize. Use Export at 2×, 4×, 8× or 16× for sharp enlargement without changing the project.
-- T creates text. Press V for Move and double-click text to edit it again. Change the font using the installed family name. Edit → Text style controls spacing, outline and shadow.
-- U opens shapes, including arrows, numbered labels, highlights and opaque black covers. Drag to place a shape. Hold Shift to constrain proportions or line angles.
-- M selects an area. Choose Lift selection to move pixels independently. Ctrl+T opens numeric transform controls. Escape cancels a pending gesture. Enter applies a crop or closes a polygon.
-- Drag layer rows to reorder them. Double-click the layer name to rename it. Use Layer → Group layers to organize multiple rows. Click a folder to collapse it. Its eye controls visibility.
-- Painting over a vector creates a separate raster layer. Use Layer → Rasterize layer for destructive edits to text or shapes. Effects replace the selected layer with raster pixels. Undo restores its original form.
-- View contains guides, rulers and toolbar customization. Use Preferences for themes, layout, history budget and session restoration. Help contains shortcut settings. Tab toggles panels from the canvas.
+[Get started](#get-started)  ·  [Try the samples](#try-the-samples)  ·  [Mobile preview](#mobile-preview)  ·  [Windows guide](docs/GUIDE.md)
 
-## Files and privacy
+</div>
 
-Ctrl+S writes an editable .pbb project. Ctrl+Shift+E exports the visible composite. Copy uses the visible composite or selected region. Cut acts on the active layer. Paste on a fresh canvas adopts the clipboard dimensions. Other pastes expand the canvas if needed.
+![Paint but Better in a desktop browser with a layered sunset landscape, color picker and layer thumbnails](docs/media/studio.png)
 
-Use PNG for transparency and sharp pixel art. JPEG and BMP use a white matte. GIF is single-frame. Open TIFF from File → Open. Use Edit → Paste or Ctrl+V for clipboard images.
+## Try the samples
 
-For sensitive screenshots use the opaque **Redact** rectangle above all other layers, leave it at 100% normal opacity and cover a margin beyond sensitive text. Export PNG, reopen it and inspect it. Share only that flattened PNG. Blur and pixelation are cosmetic. Project files, undo history, the clipboard and recovery data can contain the original pixels.
+Open a sample with **File → Open**. Save an editable `.pbb` copy to keep the layers, or export a PNG to share.
 
-Local recovery writes a session after about 2.2 seconds of inactivity. Closing a modified tab and choosing Discard removes that tab from the next recovery snapshot. Closing the window keeps unsaved tabs for the next launch. Save projects regularly. Recovery is local, unencrypted and does not preserve undo history.
+| Afterglow | Marmalade |
+| :--- | :--- |
+| ![Six layers reveal a sunset, mountains, a lake, pine trees and a sailboat](docs/media/layers.gif) | ![A pixel cat changes from orange to lilac to pink with matching backgrounds](docs/media/palette.gif) |
+| **Build a landscape.** Toggle the eyes in Layers to see how the six pieces fit together. Hide *Sail & swifts* to clear the lake and sky. | **Try a new palette.** Turn on Pixel mode, choose Fill and switch to Global. Tap the orange fur to recolor every matching pixel. |
+| [Download Afterglow.pbb](https://github.com/Xuneza/vibepaint/raw/refs/heads/main/examples/afterglow.pbb) | [Download Marmalade.pbb](https://github.com/Xuneza/vibepaint/raw/refs/heads/main/examples/marmalade.pbb) |
 
-## Development
+## Mobile preview
 
-Use Node.js and npm on Windows x64. Dependencies and packaging utilities need network access for a fresh build. The installed application works offline.
+<p align="center">
+  <img src="docs/media/touch.png" width="31%" alt="Afterglow zoomed in on a narrow phone display in dark mode" />
+  &nbsp;
+  <img src="docs/media/colors.png" width="31%" alt="The slide-out color picker and six editable layers" />
+  &nbsp;
+  <img src="docs/media/phone.png" width="31%" alt="Marmalade open in the light theme with the pencil and pixel grid" />
+</p>
+
+Swipe the tool strip, tap the color circle to open Layers, and choose **Hand** to pan or pinch. The [web branch](https://github.com/Xuneza/vibepaint/tree/web) runs the same editor on phones, tablets and desktop browsers. Once hosted over HTTPS, it can reopen offline after the first successful visit.
+
+The screenshots show the web preview in Chrome at desktop and simulated phone sizes. The GIFs use canvas captures from the two projects above.
+
+## Get started
+
+Choose the branch that fits your device. These instructions build from source with Node.js and npm. The web preview is available as source code and has no public demo URL yet.
+
+### Desktop or mobile browser
+
+```sh
+git clone --branch web --single-branch https://github.com/Xuneza/vibepaint.git vibepaint-web
+cd vibepaint-web
+npm ci
+npm run preview:web
+```
+
+Open [the local editor](http://127.0.0.1:4173/) on the development computer. To share a link with phones, serve the contents of `web-dist` over HTTPS. [Hosting and browser support](https://github.com/Xuneza/vibepaint/blob/web/MOBILE.md)
+
+### Windows desktop
 
 ```powershell
+git clone --branch main https://github.com/Xuneza/vibepaint.git
+cd vibepaint
 npm.cmd ci
 node node_modules/electron/install.js
 npm.cmd start
-npm.cmd test
-npm.cmd run smoke
-npm.cmd run dist
-node smoke.cjs --packaged
 ```
 
-The build type-checks TypeScript and bundles the renderer and mask worker. The smoke test uses an isolated profile, redirects native file dialogs to the test folder, and uses an in-memory clipboard. Tests write results and screenshots under `verification`.
+Run `npm.cmd run dist` to create the Windows x64 installer in `dist`. The original `main` editor uses a light theme by default. The `web` branch also contains the newer Windows fixes and dark default. For transparent artwork on the original build, use PNG.
 
-## Architecture
+<details>
+<summary><strong>Quick keyboard reference</strong></summary>
 
-Electron provides the desktop runtime, native dialogs and Windows packaging. The sandboxed renderer has no Node access. A context-isolated preload provides a narrow IPC bridge. Native code in Sharp handles effects, image decoding and encoding. Fabric.js provides selection handles, editable objects and viewport transforms. The tradeoff for a consistent offline renderer is a larger package.
+| Action | Shortcut |
+| --- | --- |
+| Brush, pencil, eraser, fill | <kbd>B</kbd> · <kbd>P</kbd> · <kbd>E</kbd> · <kbd>G</kbd> |
+| Sample a color while drawing | Hold <kbd>Alt</kbd> |
+| Adjust brush size | <kbd>[</kbd> · <kbd>]</kbd> |
+| Swap primary and secondary colors | <kbd>X</kbd> |
+| Move, select, add text, draw a shape | <kbd>V</kbd> · <kbd>M</kbd> · <kbd>T</kbd> · <kbd>U</kbd> |
+| Save a layered project | <kbd>Ctrl</kbd> + <kbd>S</kbd> |
+| Export an image | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> |
 
-- `app.ts` owns tools, UI, document lifecycle and interaction tests.
-- `engine.ts` implements tile snapshots, image composition, file serialization, selection masks and color conversion.
-- `mask-worker.ts` computes large flood selections on a worker.
-- `main.cjs` and `preload.cjs` implement file, recovery and clipboard operations.
-- `smoke.cjs` drives the desktop application using Playwright.
+</details>
 
-A project stores versioned JSON, editable object properties and embedded PNG sources. History shares unchanged 128 × 128 tiles. The memory preference is an approximate per-document budget for prior raster data, excluding current artwork and native allocations. Large layers use a downscaled display cache at low zoom. Export reads the original pixels.
+[Windows guide](docs/GUIDE.md) · [User research](RESEARCH.md) · [Roadmap](ROADMAP.md) · [QA results](https://github.com/Xuneza/vibepaint/blob/web/QA-CHECKLIST.md)
