@@ -7,7 +7,9 @@ const sharp = require("sharp");
 const server = require("./serve.cjs")(0);
 async function test() {
   await once(server, "listening");
-  const url = "http://127.0.0.1:" + server.address().port + "/";
+  // Set WEB_URL to run the same checks against a hosted copy.
+  const url =
+    process.env.WEB_URL || "http://127.0.0.1:" + server.address().port + "/";
   const dir = path.resolve("verification/web");
   fs.mkdirSync(dir, { recursive: true });
   const browser = await chromium.launch({
@@ -146,7 +148,7 @@ async function test() {
     await tap('#groups [aria-label="Layers"]');
     await tap("#dismissPanel");
     await ctx.grantPermissions(["clipboard-read", "clipboard-write"], {
-      origin: url.slice(0, -1),
+      origin: new URL(url).origin,
     });
     await p.keyboard.press("Control+c");
     await l("#toast").filter({ hasText: "Copied to clipboard" }).waitFor();
