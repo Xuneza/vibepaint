@@ -1,0 +1,267 @@
+.compact,
+#dismissPanel {
+  display: none;
+}
+body {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+}
+input,
+textarea {
+  -webkit-user-select: text;
+}
+.upper-canvas,
+#stage {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+@media (max-width: 900px), (pointer: coarse) {
+  body {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  header {
+    height: 52px;
+    padding: 0 8px;
+    gap: 5px;
+    flex: none;
+  }
+  header strong,
+  header i,
+  header img,
+  #quick #new,
+  #quick #preferences,
+  #quick #search-commands,
+  #menus,
+  #resize,
+  #quick > i {
+    display: none;
+  }
+  #quick {
+    gap: 2px;
+  }
+  #quick button,
+  .compact,
+  #dismissPanel {
+    display: flex;
+    min-width: 42px;
+    min-height: 42px;
+  }
+  #quick #export {
+    padding: 0 12px;
+    border-radius: 9px;
+  }
+  #colorsToggle {
+    padding: 5px;
+  }
+  #colorsToggle::after {
+    content: "";
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: var(--ink-color);
+    border: 2px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--muted);
+  }
+  #options {
+    height: 50px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+  #options > * {
+    flex: none;
+  }
+  #options label {
+    gap: 6px;
+  }
+  #options button,
+  #options select,
+  #options input[type="number"] {
+    height: 36px;
+  }
+  #options input[type="range"] {
+    width: 68px;
+  }
+  main,
+  .left main {
+    flex-direction: column-reverse;
+    position: relative;
+  }
+  article {
+    min-height: 0;
+  }
+  #rail {
+    flex: none;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 3px;
+    border-top: 1px solid var(--line);
+    padding: 5px 8px;
+  }
+  #rail button {
+    height: 44px;
+    width: 44px;
+    border-radius: 10px;
+  }
+  #rail i {
+    height: 26px;
+    width: 1px;
+    margin: 0 4px;
+  }
+  #tabs button {
+    height: 34px;
+  }
+  #tabs span {
+    padding: 5px;
+  }
+  #side {
+    display: none;
+    position: fixed;
+    z-index: 5;
+    right: 0;
+    top: calc(env(safe-area-inset-top) + 52px);
+    bottom: 0;
+    background: var(--bg);
+    width: min(330px, 94vw);
+    box-shadow: -10px 12px 40px #1c1b3830;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .showPanel #side {
+    display: flex;
+  }
+  .left #side {
+    right: auto;
+    left: 0;
+  }
+  #dismissPanel {
+    position: absolute;
+    top: 0;
+    right: 10px;
+    color: var(--a);
+  }
+  #side summary {
+    height: 44px;
+  }
+  #side section,
+  #side button {
+    min-height: 36px;
+  }
+  #side #swatches button {
+    min-height: 0;
+    border-radius: 6px;
+  }
+  #side #panel {
+    min-height: 165px;
+  }
+  #hue {
+    height: 18px;
+  }
+  #menu button {
+    height: 44px;
+    font-size: 15px;
+    min-width: 168px;
+  }
+  #menu {
+    max-width: 95vw;
+  }
+  #menu small {
+    display: none;
+  }
+  footer {
+    height: 41px;
+    flex: none;
+    padding: 0 6px;
+    gap: 0;
+  }
+  #info {
+    max-width: 40%;
+    overflow: hidden;
+    gap: 5px;
+  }
+  #zoom {
+    gap: 0;
+  }
+  #zoom button {
+    min-height: 38px;
+    min-width: 36px;
+  }
+  #zoom input {
+    width: clamp(40px, 16vw, 90px);
+  }
+  #toast {
+    width: max-content;
+    max-width: 90vw;
+    bottom: 105px;
+  }
+  dialog {
+    padding: 16px;
+    width: min(420px, 96vw);
+    max-height: 90dvh;
+  }
+  dialog label {
+    white-space: normal;
+  }
+  form input:not([type="checkbox"]),
+  form select,
+  form input[type="number"] {
+    max-width: 52%;
+    height: 39px;
+  }
+  form #finder input {
+    max-width: none;
+  }
+  #finderList button {
+    height: 44px;
+  }
+  form button,
+  form button.primary {
+    height: 42px;
+  }
+  form input,
+  form select {
+    font-size: 16px;
+  }
+  @media (max-width: 360px) {
+    #quick #open {
+      display: none;
+    }
+    #zoom input {
+      display: none;
+    }
+  }
+  @media (max-height: 500px) {
+    header {
+      height: 44px;
+    }
+    #options {
+      height: 42px;
+    }
+    main {
+      flex-direction: row;
+    }
+    .left main {
+      flex-direction: row-reverse;
+    }
+    #rail {
+      flex-direction: column;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 4px;
+    }
+    #rail i {
+      height: 1px;
+      width: 26px;
+      margin: 3px;
+    }
+    #tabs button {
+      height: 29px;
+    }
+    footer {
+      height: 33px;
+    }
+    #side {
+      top: 0;
+    }
+  }
+}

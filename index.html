@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:"
+    />
+    <title>Paint but Better</title>
+    <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="paint.ico"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-small.png"><meta name="theme-color" content="#22232a"><link rel="stylesheet" href="mobile.css"></head>
+  <body>
+    <header>
+      <img src="paint.ico" width="27" alt="" /><strong>Paint but Better</strong
+      ><i></i>
+      <nav id="menus"></nav>
+      <div class="grow"></div>
+      <div id="quick"></div>
+    </header>
+    <section id="options"></section>
+    <main>
+      <aside id="rail"></aside>
+      <article>
+        <div id="tabs"></div>
+        <div id="stage">
+          <div id="paper"></div>
+          <canvas id="surface"></canvas><canvas id="overlay"></canvas>
+          <div id="cursor"></div>
+        </div>
+      </article>
+      <aside id="side">
+        <div id="resize"></div>
+        <details open>
+          <summary>Color</summary>
+          <div id="colors">
+            <div id="sv"><b></b></div>
+            <div id="hue"><b></b></div>
+            <section>
+              <div id="pair"></div>
+              <select id="model" aria-label="Color model">
+                <option>HEX</option>
+                <option>RGB</option>
+                <option>HSV</option></select
+              ><input id="hex" aria-label="Color values" /><input
+                type="number"
+                id="alpha"
+                min="0"
+                max="100"
+                title="Opacity %"
+                aria-label="Color opacity"
+              />
+            </section>
+            <section>
+              <strong>Palette</strong>
+              <div class="grow"></div>
+              <span id="paltools"></span>
+            </section>
+            <div id="swatches"></div>
+          </div>
+        </details>
+        <section id="groups"></section>
+        <div id="panel"></div>
+        <section id="layerbar"></section>
+      </aside>
+    </main>
+    <footer>
+      <span id="info"></span>
+      <div class="grow"></div>
+      <span id="zoom"></span>
+    </footer>
+    <div id="menu" hidden></div>
+    <dialog><form method="dialog"></form></dialog>
+    <div id="toast" hidden></div>
+    <script src="platform.js"></script><script src="editor.js"></script>
+  </body>
+</html>
