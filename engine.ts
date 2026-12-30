@@ -146,6 +146,8 @@ export function snapshot(o: any, changed?: number[]) {
 }
 export function restore({ o, pixels, attrs }: any) {
   const p = structuredClone(attrs);
+  // Optional metadata can disappear between snapshots (e.g. Ungroup).
+  for (const key of ["folder", "locked"]) if (!(key in p)) delete o[key];
   if (p.shadow) p.shadow = new F.Shadow(p.shadow);
   o.set(p);
   if (pixels && pixels !== o.tiles) {

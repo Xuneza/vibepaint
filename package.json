@@ -6,6 +6,9 @@
   "author": "Paint but Better",
   "description": "Offline drawing and image editor",
   "scripts": {
+    "build:web": "tsc && node web/build.cjs",
+    "preview:web": "npm run build:web && node web/serve.cjs",
+    "test:web": "npm run build:web && node web/test.cjs",
     "build": "tsc && esbuild app.ts --bundle --outfile=editor.js && esbuild mask-worker.ts --bundle --outfile=mask-worker.js",
     "start": "npm run build && electron .",
     "test": "npm run build && electron . --verify",
