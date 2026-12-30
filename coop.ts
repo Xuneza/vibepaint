@@ -1,4 +1,4 @@
-import { Peer, fits } from "./peer";
+import { Peer, fits, validName } from "./peer";
 
 interface Hooks {
   size: () => [number, number];
@@ -6,6 +6,7 @@ interface Hooks {
   ready: (
     base: HTMLCanvasElement,
     host: boolean,
+    names: string[],
   ) => { local: HTMLCanvasElement; remote: HTMLCanvasElement };
   paint: (bounds: number[]) => void;
   cursor: (x: number, y: number) => void;
@@ -29,6 +30,7 @@ export class Coop {
       <p>Invite one friend to paint on a copy of your canvas. Each person draws and undoes on their own layer.</p>
       <div class="coRoles"><button id="coHost" class="on">Host a canvas</button><button id="coGuest">Join a friend</button></div>
       <div id="coBase"><strong></strong><p>Only the visible image is shared. Hidden layers, the source file and other tabs stay on your computer.</p></div>
+      <label>Your name (optional)<input id="coName" type="text" maxlength="20" placeholder="Shown on your layer and cursor" autocomplete="off" spellcheck="false"></label>
       <label id="coJoin" hidden>Invite from your friend<textarea id="coInvite" placeholder="Paste VP1-offer-…" spellcheck="false" maxlength="24000"></textarea></label>
       <p class="coPrivacy">Use the same local network. Exchange codes privately with a trusted friend. They contain network addresses.</p>
       <button class="primary" id="coStart">Create invite</button>
@@ -118,6 +120,7 @@ export class Coop {
       this.peer?.leave();
       return;
     }
+    this.find<HTMLInputElement>("#coName").value = localStorage.coopName ?? "";
     this.setup(true);
     document.body.append(this.dialog);
     this.dialog.showModal();
@@ -153,35 +156,51 @@ export class Coop {
       this.status("Paste the host’s invite first.");
       return;
     }
+    const name = get<HTMLInputElement>("#coName").value.trim();
+    if (name && !validName(name)) {
+      this.status("Use letters, numbers, spaces, dots, dashes or underscores.");
+      return;
+    }
+    localStorage.coopName = name;
     get("#coSetup").hidden = true;
     this.status("Collecting connection details…");
     let current: Peer | undefined;
     try {
-      current = new Peer(host, {
-        status: (msg) => this.status(msg),
-        ready: (base, isHost) => {
-          const canvases = this.hooks.ready(base, isHost);
-          this.connected = true;
-          this.clearCodes();
-          this.dialog.close();
-          return canvases;
+      current = new Peer(
+        host,
+        {
+          status: (msg) => this.status(msg),
+          ready: (base, isHost) => {
+            const names = isHost
+              ? [name, current!.partner]
+              : [current!.partner, name];
+            const canvases = this.hooks.ready(base, isHost, [
+              names[0] || "Host",
+              names[1] || "Guest",
+            ]);
+            this.connected = true;
+            this.clearCodes();
+            this.dialog.close();
+            return canvases;
+          },
+          ending: this.hooks.ending,
+          paint: this.hooks.paint,
+          cursor: this.hooks.cursor,
+          ended: (reason) => {
+            if (this.peer !== current) return;
+            this.peer = undefined;
+            if (this.connected) {
+              this.connected = false;
+              this.hooks.ended(reason);
+            } else if (reason) {
+              this.status(reason);
+              get("#coReset").hidden = false;
+              get("#coExchange").hidden = true;
+            }
+          },
         },
-        ending: this.hooks.ending,
-        paint: this.hooks.paint,
-        cursor: this.hooks.cursor,
-        ended: (reason) => {
-          if (this.peer !== current) return;
-          this.peer = undefined;
-          if (this.connected) {
-            this.connected = false;
-            this.hooks.ended(reason);
-          } else if (reason) {
-            this.status(reason);
-            get("#coReset").hidden = false;
-            get("#coExchange").hidden = true;
-          }
-        },
-      });
+        name,
+      );
       this.peer = current;
       const code = host
         ? await current.invite(this.hooks.capture())

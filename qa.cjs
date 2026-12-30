@@ -526,7 +526,9 @@ async function pixels() {
   await drag(0.1, 0.5, 0.9, 0.5);
   im = await output();
   assert(im.at(15, 16).every((v, i) => Math.abs(v - purple[i]) <= 2));
-  assert.deepEqual(im.at(30, 16), white);
+  // A stabilized stroke still finishes where the pointer lifts.
+  assert(im.at(30, 16).every((v, i) => Math.abs(v - purple[i]) <= 2));
+  assert.deepEqual(im.at(30, 11), white);
 }
 async function colors() {
   await blank("colors");

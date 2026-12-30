@@ -76,6 +76,8 @@ async function connect(a, b) {
   for (const p of [a, b]) await button(p, "Co-op").click();
   await a.screenshot({ path: root + "/invite.png" });
   await b.locator("#coGuest").click();
+  await a.fill("#coName", "Ada");
+  await b.fill("#coName", "Bo");
   await b.fill("#coInvite", "invalid");
   await b.click("#coStart");
   await b
@@ -129,7 +131,7 @@ async function run() {
     await color(b, "#00bb55");
     await draw(a, 0.3, 0.4, 0.54, false);
     await check(b, 0.4, 0.4, "0044ff");
-    await b.locator("#peerPointer").waitFor();
+    await b.locator("#peerPointer").filter({ hasText: "Ada" }).waitFor();
     await draw(b, 0.4, 0.4, 0.7);
     await a.mouse.up();
     await check(a, 0.5, 0.4, "00bb55");
@@ -147,19 +149,30 @@ async function run() {
     await check(a, 0.48, 0.4, "0044ff");
     await b.click("#undo");
     await check(a, 0.48, 0.4, "00bb55");
+    await a.getByLabel("Symmetry").selectOption("Left / right");
+    await draw(a, 0.05, 0.95, 0.1);
+    for (const p of [a, b]) {
+      await check(p, 0.08, 0.95, "0044ff");
+      await check(p, 0.92, 0.95, "0044ff");
+    }
+    await a.click("#undo");
+    await check(b, 0.92, 0.95, "ffffff");
+    await a.getByLabel("Symmetry").selectOption("Off");
+    await b.keyboard.press("Control+k");
+    assert.equal(await b.locator("dialog[open]").count(), 0);
     await b.keyboard.press("Control+n");
     assert.equal(await b.locator("dialog[open]").count(), 0);
     await b.keyboard.press("Delete");
     assert.equal(await b.locator(".row").count(), 3);
     console.log(
-      "Base isolation, live strokes, overlapping layers, simultaneous drawing, erasing, independent undo and redo passed",
+      "Base isolation, live strokes, overlapping layers, simultaneous drawing, erasing, symmetry, names, independent undo and redo passed",
     );
     await a.screenshot({ path: root + "/live.png" });
     const left = await save(a, "host"),
       right = await save(b, "guest");
     assert.deepEqual(
       left.layers.map((o) => o.label || o.attrs.label),
-      ["Shared canvas", "Host", "Guest"],
+      ["Shared canvas", "Ada", "Bo"],
     );
     for (let i = 0; i < 3; i++) {
       const pixels = async (o) =>

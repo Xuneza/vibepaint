@@ -12,8 +12,17 @@ export function fits(w: number, h: number) {
     w * h <= 8388608
   );
 }
-async function code(desc: RTCSessionDescription, id: string) {
-  const stream = new Blob([desc.sdp])
+export const validName = (name: string) =>
+  /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]{0,19}$/u.test(name);
+async function code(desc: RTCSessionDescription, id: string, name: string) {
+  // An optional SDP line keeps invites readable by older versions.
+  const sdp = name
+    ? desc.sdp.replace(
+        /^m=/m,
+        "a=x-vibepaint-name:" + encodeURIComponent(name) + "\r\nm=",
+      )
+    : desc.sdp;
+  const stream = new Blob([sdp])
     .stream()
     .pipeThrough(new CompressionStream("gzip"));
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
@@ -68,8 +77,29 @@ async function description(text: string, type: "offer" | "answer") {
       )
   )
     throw Error();
-  return { id, desc: { type, sdp } };
+  let name = "";
+  sdp = sdp.replace(/^a=x-vibepaint-name:([^\r\n]*)\r?\n/m, (_, encoded) => {
+    name = decodeURIComponent(encoded);
+    requireValid(validName(name));
+    return "";
+  });
+  return { id, name, desc: { type, sdp } };
 }
+// 53 bits from two mixed 32-bit hashes. Collisions are negligible for a session.
+// Solid tiles use the colour itself, so tile size does not matter.
+function fingerprint(words: Uint32Array) {
+  if (words.every((word) => word === words[0])) return -1 - words[0];
+  let a = 0x811c9dc5,
+    b = 0x9e3779b9;
+  for (const word of words) {
+    a = Math.imul(a ^ word, 0x85ebca6b);
+    a ^= a >>> 15;
+    b = Math.imul(b ^ word, 0xc2b2ae35);
+    b ^= b >>> 13;
+  }
+  return (a >>> 0) * 2 ** 21 + (b >>> 11);
+}
+const blank = -1; // A new paint layer is fully transparent.
 type Events = {
   status: (msg: string) => void;
   ready: (
@@ -105,6 +135,8 @@ export class Peer {
   private sentBye = false;
   private receivedBye = false;
   private sentDone = false;
+  private sent = new Map<number, number>();
+  partner = "";
   private get cols() {
     return Math.ceil(this.w / tile);
   }
@@ -114,6 +146,7 @@ export class Peer {
   constructor(
     readonly host: boolean,
     private events: Events,
+    private nickname = "",
   ) {
     this.pc = new RTCPeerConnection({ iceServers: [] });
     this.pc.onconnectionstatechange = () => {
@@ -163,7 +196,7 @@ export class Peer {
     if (!desc || !desc.sdp.includes("a=candidate:"))
       throw Error("No network candidates");
     this.timeout(180000, "Invite expired. Start a new session.");
-    return code(desc, this.sessionId);
+    return code(desc, this.sessionId, this.nickname);
   }
   async invite(base: HTMLCanvasElement) {
     this.base = base;
@@ -173,14 +206,16 @@ export class Peer {
     return this.gather();
   }
   async answer(invite: string) {
-    const { id, desc } = await description(invite, "offer");
+    const { id, desc, name } = await description(invite, "offer");
+    this.partner = name;
     this.sessionId = id;
     await this.pc.setRemoteDescription(desc);
     return this.gather();
   }
   async connect(reply: string) {
-    const { id, desc } = await description(reply, "answer");
+    const { id, desc, name } = await description(reply, "answer");
     if (id !== this.sessionId || !this.pc.localDescription) throw Error();
+    this.partner = name;
     this.timeout(
       35000,
       "Could not reach your partner. Check your network and create a new invite.",
@@ -312,6 +347,12 @@ export class Peer {
     const { x, y, w, h } = this.rect(id);
     const pixels = source.getContext("2d")!.getImageData(x, y, w, h).data;
     const words = new Uint32Array(pixels.buffer);
+    if (this.phase === "drawing") {
+      // Undo marks the whole layer. Skip tiles the partner already has.
+      const hash = fingerprint(words);
+      if ((this.sent.get(id) ?? blank) === hash) return;
+      this.sent.set(id, hash);
+    }
     const solid = words.every((word) => word === words[0]);
     const buf = new ArrayBuffer(4 + (solid ? 4 : pixels.length));
     new DataView(buf).setUint32(0, id);
@@ -413,6 +454,7 @@ export class Peer {
     this.channel?.close();
     this.pc.close();
     this.pending.clear();
+    this.sent.clear();
     this.events.ended(reason);
   }
 }

@@ -1,11 +1,12 @@
 {
   "name": "paint-but-better",
   "productName": "Paint but Better",
-  "version": "0.2.0",
+  "version": "0.5.1",
   "main": "main.cjs",
   "author": "Paint but Better",
   "description": "Offline drawing and image editor",
   "scripts": {
+    "test:paint": "npm run build && node paint-test.cjs",
     "test:coop": "npm run build && node coop-test.cjs",
     "build": "tsc && esbuild app.ts --bundle --outfile=editor.js && esbuild mask-worker.ts --bundle --outfile=mask-worker.js",
     "start": "npm run build && electron .",
@@ -29,6 +30,8 @@
       "signExecutable": false
     },
     "nsis": {
+      "guid": "23f50c6d-406e-5e72-bd38-7454dffbe6a7",
+      "deleteAppDataOnUninstall": false,
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
