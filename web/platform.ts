@@ -91,7 +91,23 @@ async function encode({ data, ext, quality }: any) {
   );
   return new Uint8Array(await file.arrayBuffer());
 }
-let clipboard = "";
+let clipboard = "",
+  shared = false; // The system clipboard holds the latest copy.
+// Only one tab keeps the recovery copy, so tabs cannot overwrite each other.
+// A reload can overlap the closing page, so wait briefly for its lock.
+const owner = new Promise<boolean>((resolve) => {
+  if (!navigator.locks) return resolve(true);
+  navigator.locks
+    .request(
+      "vibepaint:" + scope,
+      { signal: AbortSignal.timeout(1500) },
+      () => {
+        resolve(true);
+        return new Promise(() => {}); // Held until this tab closes.
+      },
+    )
+    .catch(() => resolve(false));
+});
 const formats = ["PNG", "JPG"];
 if (
   document
@@ -101,15 +117,37 @@ if (
 )
   formats.push("WebP");
 const actions: Record<string, (data: any) => any> = {
-  init: async () => ({ session: await draft("session").catch(() => null) }),
+  init: async () =>
+    (await owner)
+      ? { session: await draft("session").catch(() => null) }
+      : { session: null, second: true },
   open: openFile,
   save: download,
   encode,
   copy: async (data) => {
-    clipboard = await read(new Blob([data], { type: "image/png" }));
+    const blob = new Blob([data], { type: "image/png" });
+    clipboard = await read(blob);
+    shared = await navigator.clipboard
+      ?.write([new ClipboardItem({ "image/png": blob })])
+      .then(
+        () => true,
+        () => false,
+      );
+    return shared;
   },
-  paste: () => clipboard,
-  recover: (data) => draft("session", data),
+  // Prefer the system clipboard. Without permission, use the last copy made here.
+  paste: async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) return read(await item.getType(type));
+      }
+      return shared ? "" : clipboard;
+    } catch {
+      return clipboard;
+    }
+  },
+  recover: async (data) => ((await owner) ? draft("session", data) : undefined),
   backupRecovery: async () => {
     const original = await draft("session");
     if (original !== null) await draft("damaged-" + Date.now(), original);

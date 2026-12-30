@@ -6,7 +6,7 @@ function serve(port = 4173) {
   const server = http.createServer((req, res) => {
     const name = req.url.split("?")[0].slice(1) || "index.html";
     if (
-      !/^[a-z-]+\.(html|js|css|ico)$/.test(name) ||
+      !/^[a-z-]+\.(html|js|css|ico|png|json)$/.test(name) ||
       !fs.existsSync(path.join(root, name))
     ) {
       res.writeHead(404);
@@ -20,6 +20,8 @@ function serve(port = 4173) {
         js: "text/javascript",
         css: "text/css",
         ico: "image/x-icon",
+        png: "image/png",
+        json: "application/manifest+json",
       }[name.split(".")[1]],
     });
     fs.createReadStream(path.join(root, name)).pipe(res);

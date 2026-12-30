@@ -12,6 +12,10 @@ Draw in layers, paint one pixel at a time, or mark up a screenshot. Your artwork
 
 ![Paint but Better in a desktop browser with a layered sunset landscape, color picker and layer thumbnails](docs/media/studio.png)
 
+![A six-way kaleidoscope drawing with dashed symmetry guides and live brush previews in the side panel](docs/media/symmetry.png)
+
+**New in 0.5:** smooth curves, even opacity, textured brushes, symmetry drawing, Shift-click straight lines, real selection outlines, more blend modes and a command search on <kbd>Ctrl</kbd> + <kbd>K</kbd>.
+
 ## Try the samples
 
 Open a sample with **File → Open**. Save an editable `.pbb` copy to keep the layers, or export a PNG to share.
@@ -38,7 +42,9 @@ The screenshots show the web preview in Chrome at desktop and simulated phone si
 
 ## Get started
 
-Choose the branch that fits your device. These instructions build from source with Node.js and npm. The web preview is available as source code and has no public demo URL yet.
+**On Windows, [download the installer](https://github.com/Xuneza/vibepaint/releases/latest).** It is unsigned, so SmartScreen may warn you. The release notes list its SHA-256 checksum.
+
+To build from source with Node.js and npm, choose the branch that fits your device. The web preview is available as source code and has no public demo URL yet.
 
 ### Desktop or mobile browser
 
@@ -71,6 +77,8 @@ Run `npm.cmd run dist` to create the Windows x64 installer in `dist`. The origin
 | Brush, pencil, eraser, fill | <kbd>B</kbd> · <kbd>P</kbd> · <kbd>E</kbd> · <kbd>G</kbd> |
 | Sample a color while drawing | Hold <kbd>Alt</kbd> |
 | Adjust brush size | <kbd>[</kbd> · <kbd>]</kbd> |
+| Straight line from the last stroke | <kbd>Shift</kbd> + click |
+| Find any command | <kbd>Ctrl</kbd> + <kbd>K</kbd> |
 | Swap primary and secondary colors | <kbd>X</kbd> |
 | Move, select, add text, draw a shape | <kbd>V</kbd> · <kbd>M</kbd> · <kbd>T</kbd> · <kbd>U</kbd> |
 | Save a layered project | <kbd>Ctrl</kbd> + <kbd>S</kbd> |

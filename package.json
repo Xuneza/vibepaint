@@ -1,7 +1,7 @@
 {
   "name": "paint-but-better",
   "productName": "Paint but Better",
-  "version": "0.1.0",
+  "version": "0.5.1",
   "main": "main.cjs",
   "author": "Paint but Better",
   "description": "Offline drawing and image editor",

@@ -31,6 +31,7 @@ textarea {
   header img,
   #quick #new,
   #quick #preferences,
+  #quick #search-commands,
   #menus,
   #resize,
   #quick > i {
@@ -206,6 +207,12 @@ textarea {
   form input[type="number"] {
     max-width: 52%;
     height: 39px;
+  }
+  form #finder input {
+    max-width: none;
+  }
+  #finderList button {
+    height: 44px;
   }
   form button,
   form button.primary {

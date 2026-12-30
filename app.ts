@@ -21,6 +21,15 @@ import {
 } from "./engine";
 import { prepareProject, UnsupportedProject } from "./project";
 import { icons } from "lucide";
+import {
+  Stroke,
+  symmetry,
+  symmetries,
+  brushPreview,
+  applyGrain,
+  type Rect,
+} from "./brush";
+import { outline } from "./outline";
 const $ = (s: string): any => document.querySelector(s);
 const browser = (window as any).paintBrowser;
 const desktop = (window as any).desktop;
@@ -71,11 +80,11 @@ function btn(
   return b;
 }
 let toastTimer;
-function toast(msg: any) {
+function toast(msg: any, ms = 3800) {
   clearTimeout(toastTimer);
   $("#toast").hidden = false;
   $("#toast").textContent = String(msg);
-  toastTimer = setTimeout(() => ($("#toast").hidden = true), 3800);
+  toastTimer = setTimeout(() => ($("#toast").hidden = true), ms);
 }
 window.onunhandledrejection = (e) => toast(e.reason);
 window.onerror = (msg) => {
@@ -314,6 +323,7 @@ let brush = "Round",
   marquee = "Rectangle",
   lasso = "Freehand",
   transparent = false;
+let mirror = "Off";
 let midStop = "",
   midAt = 50;
 let fg = "#6747ed",
@@ -591,23 +601,71 @@ function drawOverlay() {
     c.stroke();
   }
   if (selection) {
-    const { x: a, y: b, w: sw, h: sh, mask } = selection;
-    if (mask) {
+    const { x: a, y: b, w: sw, h: sh, mask, path } = selection;
+    if (tool === "Crop") {
+      c.fillStyle = "#0d0e14a6";
+      c.beginPath();
+      c.rect(0, 0, doc.w * z, doc.h * z);
+      c.rect(a * z, b * z, sw * z, sh * z);
+      c.fill("evenodd");
+      c.strokeStyle = "#ffffff55";
+      c.beginPath();
+      for (const k of [1 / 3, 2 / 3]) {
+        c.moveTo((a + sw * k) * z, b * z);
+        c.lineTo((a + sw * k) * z, (b + sh) * z);
+        c.moveTo(a * z, (b + sh * k) * z);
+        c.lineTo((a + sw) * z, (b + sh * k) * z);
+      }
+      c.stroke();
+    }
+    if (mask && !path) {
       c.globalAlpha = 0.2;
       c.drawImage(mask, 0, 0, doc.w * z, doc.h * z);
       c.globalAlpha = 1;
     }
+    const edge = new Path2D();
+    if (path) edge.addPath(path, new DOMMatrix([z, 0, 0, z, 0, 0]));
+    else edge.rect(a * z, b * z, sw * z, sh * z);
     c.strokeStyle = "white";
-    c.strokeRect(a * z, b * z, sw * z, sh * z);
+    c.stroke(edge);
     c.setLineDash([5, 4]);
+    c.lineDashOffset = -march;
     c.strokeStyle = "#27253c";
-    c.strokeRect(a * z, b * z, sw * z, sh * z);
+    c.stroke(edge);
+    c.setLineDash([]);
   }
   if (poly.length) {
     c.beginPath();
     for (let p of poly) c.lineTo(p.x * z, p.y * z);
     c.strokeStyle = "#6752e5";
     c.stroke();
+  }
+  if (mirror !== "Off" && ["Brush", "Pencil", "Eraser"].includes(tool)) {
+    const w2 = (doc.w * z) / 2,
+      h2 = (doc.h * z) / 2,
+      far = Math.hypot(w2, h2);
+    c.beginPath();
+    c.rect(0, 0, doc.w * z, doc.h * z);
+    c.clip();
+    c.strokeStyle = "#8f7bffaa";
+    c.setLineDash([6, 5]);
+    c.beginPath();
+    const angles =
+      mirror === "Left / right"
+        ? [90]
+        : mirror === "Top / bottom"
+          ? [0]
+          : mirror === "Four way"
+            ? [0, 90]
+            : [30, 90, 150];
+    for (const angle of angles) {
+      const u = Math.cos((angle * Math.PI) / 180) * far,
+        v = Math.sin((angle * Math.PI) / 180) * far;
+      c.moveTo(w2 - u, h2 - v);
+      c.lineTo(w2 + u, h2 + v);
+    }
+    c.stroke();
+    c.setLineDash([]);
   }
   c.restore();
   if (rulers) {
@@ -621,8 +679,19 @@ function drawOverlay() {
       c.fillText(String(i), 1, y + i * z, 16);
     }
   }
-  status();
+  if (!marching) status();
 }
+// Moving dashes keep the selection edge visible on any artwork.
+let march = 0,
+  marching = false;
+setInterval(() => {
+  if (!selection || cfg.still || stroke || document.hidden || verifying) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  march = (march + 1) % 9;
+  marching = true;
+  drawOverlay();
+  marching = false;
+}, 110);
 function status(p?: any) {
   $("#info").innerHTML =
     icon(tools[tool], 15) +
@@ -1096,13 +1165,16 @@ function panel() {
     return;
   }
   if (group === "Brushes") {
+    const shade = document.documentElement.classList.contains("dark")
+      ? "#c9c3ff"
+      : "#3c3560";
     for (let key of new Set([
       ...brushNames,
       ...Object.keys(cfg.presets).filter((k) => !k.startsWith("@")),
-    ]))
-      btn(
+    ])) {
+      const row = btn(
         p,
-        "Brush",
+        "",
         key,
         () => {
           setBrush(key);
@@ -1110,8 +1182,24 @@ function panel() {
           panel();
         },
         key,
-        key === brush ? "on" : "",
+        "brushRow" + (key === brush ? " on" : ""),
       );
+      const set = key === brush && tool === "Brush" ? prefs : undefined,
+        now = set ?? cfg.presets[key] ?? brushDefaults(key),
+        kind = now.base || key;
+      const picture = brushPreview(
+        {
+          ...now,
+          kind,
+          color: shade,
+          hard: kind === "Pixel",
+        },
+        122,
+        34,
+      );
+      picture.style.opacity = String(Math.max(0.25, now.opacity / 100));
+      row.append(picture);
+    }
     btn(bar, "Plus", "Save current brush", saveBrush, "Save preset");
     return;
   }
@@ -1124,6 +1212,16 @@ function panel() {
     Darken: "darken",
     Lighten: "lighten",
     Difference: "difference",
+    "Soft light": "soft-light",
+    "Hard light": "hard-light",
+    "Color dodge": "color-dodge",
+    "Color burn": "color-burn",
+    Exclusion: "exclusion",
+    Add: "lighter",
+    Hue: "hue",
+    Saturation: "saturation",
+    Color: "color",
+    Luminosity: "luminosity",
   };
   row.innerHTML =
     '<select aria-label="Blend mode">' +
@@ -1331,6 +1429,7 @@ const shortDefault = {
   Grid: "Ctrl+G",
   Duplicate: "Ctrl+J",
   Export: "Ctrl+Shift+E",
+  "Search commands": "Ctrl+K",
 };
 const shortcuts = { ...shortDefault, ...cfg.keys };
 function rail() {
@@ -1355,15 +1454,19 @@ function setBrush(name: string) {
   if (tool === "Brush") cfg.presets[brush] = { ...prefs };
   else choose("Brush");
   brush = name;
-  prefs = cfg.presets[name] || {
-    size: name === "Pixel" ? 1 : name === "Soft" ? 42 : 14,
-    opacity: name === "Marker" ? 40 : 100,
-    hardness: name === "Soft" ? 15 : 100,
-    steady: 0,
-    pressure: true,
-  };
+  prefs = cfg.presets[name] || brushDefaults(name);
   persist();
 }
+const brushDefaults = (name: string): any => ({
+  size:
+    { Pixel: 1, Soft: 42, Airbrush: 60, Oil: 30, Crayon: 22, Marker: 24 }[
+      name
+    ] ?? 14,
+  opacity: name === "Marker" ? 40 : 100,
+  hardness: name === "Soft" ? 15 : 100,
+  steady: 0,
+  pressure: true,
+});
 async function saveBrush() {
   let v = await ask("Brush preset", field("Name", "Custom"));
   if (v?.Name) {
@@ -1432,9 +1535,17 @@ function contextual() {
     "<strong>" +
     tool +
     "</strong></span><i></i>";
-  function control(k: string, val: any, fn: Function, min = 0, max = 100) {
+  function control(
+    k: string,
+    val: any,
+    fn: Function,
+    min = 0,
+    max = 100,
+    label = k,
+  ) {
     p.insertAdjacentHTML("beforeend", field(k, val, min, max));
     const input = p.lastElementChild.lastElementChild;
+    input.setAttribute("aria-label", label || tool + " type");
     input.onchange = () => {
       if (input.checkValidity())
         fn(
@@ -1490,6 +1601,10 @@ function contextual() {
     control("Opacity", prefs.opacity, (v) => (prefs.opacity = v));
     if (tool !== "Pencil")
       control("Hardness", prefs.hardness, (v) => (prefs.hardness = v));
+    control("Symmetry", options(mirror, symmetries), (v) => {
+      mirror = v;
+      drawOverlay();
+    });
     btn(p, "SlidersHorizontal", "Stroke settings", async () => {
       let v = await ask(
         "Stroke settings",
@@ -1808,7 +1923,20 @@ function setMask(m: HTMLCanvasElement, mode = selectMode) {
       r = Math.max(r, u);
       b = v;
     }
-  selection = r < 0 ? null : { x, y, w: r - x + 1, h: b - y + 1, mask: m };
+  selection =
+    r < 0
+      ? null
+      : {
+          x,
+          y,
+          w: r - x + 1,
+          h: b - y + 1,
+          mask: m,
+          path: outline(
+            (u, v) => data[4 * (v * w + u) + 3] > 127,
+            [x, y, r + 1, b + 1],
+          ),
+        };
   drawOverlay();
 }
 function deselect() {
@@ -1883,8 +2011,9 @@ async function copy(cut = false) {
   const state = doc.log[doc.pos],
     layer = active,
     area = selection;
+  let shared;
   try {
-    await call("copy", await bytes(selected(!cut)));
+    shared = await call("copy", await bytes(selected(!cut)));
   } catch {
     return toast("Could not copy the image. Try again.");
   }
@@ -1896,7 +2025,7 @@ async function copy(cut = false) {
     if (selection) clearSelected();
     else remove();
   }
-  toast(browser ? "Copied inside Paint" : "Copied to clipboard");
+  toast(browser && !shared ? "Copied inside Paint" : "Copied to clipboard");
 }
 async function paste() {
   const data = await call("paste");
@@ -1953,124 +2082,188 @@ async function fill(p, right) {
     im = c.createImageData(doc.w, doc.h);
   for (let i = 0; i < mask.length; i++) im.data[i * 4 + 3] = 255 * mask[i];
   c.putImageData(im, 0, 0);
+  let rim: HTMLCanvasElement | undefined;
+  if (tool === "Fill" && !pixel) {
+    // Smooth line edges are partly transparent. Slip color beneath them so no
+    // pale fringe is left. Only climb toward the solid middle of a line, so
+    // color never comes out on the other side of a thin one.
+    const under = context(source(active)).getImageData(0, 0, doc.w, doc.h).data,
+      reached = new Uint8Array(mask),
+      edge = c.createImageData(doc.w, doc.h);
+    let from: number[] = [];
+    const climb = (i: number, next: number[]) => {
+      const x = i % doc.w,
+        level = under[i * 4 + 3];
+      for (const n of [
+        x ? i - 1 : -1,
+        x < doc.w - 1 ? i + 1 : -1,
+        i - doc.w,
+        i + doc.w,
+      ]) {
+        if (n < 0 || n >= reached.length || reached[n]) continue;
+        const alpha = under[n * 4 + 3];
+        if (!alpha || alpha === 255 || alpha < level) continue;
+        reached[n] = 1;
+        edge.data[n * 4 + 3] = 255;
+        next.push(n);
+      }
+    };
+    for (let i = 0; i < mask.length; i++) if (mask[i]) climb(i, from);
+    for (let step = 0; step < 2; step++) {
+      const next: number[] = [];
+      for (const i of from) climb(i, next);
+      from = next;
+    }
+    rim = bitmap(doc.w, doc.h);
+    context(rim).putImageData(edge, 0, 0);
+  }
   if (tool === "Wand") {
     setMask(a);
     return;
   }
-  c.globalCompositeOperation = "source-in";
-  c.fillStyle = right ? bg : ink();
-  c.fillRect(0, 0, doc.w, doc.h);
-  if (selection) {
-    c.globalCompositeOperation = "destination-in";
-    c.drawImage(maskOf(), 0, 0);
+  const layerCtx = context(source(active));
+  for (const [el, mode] of [
+    [a, "source-over"],
+    [rim, "destination-over"],
+  ] as const) {
+    if (!el) continue;
+    const t = context(el);
+    t.globalCompositeOperation = "source-in";
+    t.fillStyle = right ? bg : ink();
+    t.fillRect(0, 0, doc.w, doc.h);
+    if (selection) {
+      t.globalCompositeOperation = "destination-in";
+      t.drawImage(maskOf(), 0, 0);
+    }
+    layerCtx.globalCompositeOperation = mode;
+    layerCtx.drawImage(el, 0, 0);
   }
-  context(source(active)).drawImage(a, 0, 0);
+  layerCtx.globalCompositeOperation = "source-over";
   active.tiles = null;
   record("Fill");
 }
-function dab(p: any, e: any) {
-  const s = stroke,
-    el = source(active),
-    c = context(el),
+// The stroke in progress, before opacity and selection are applied.
+let wet: HTMLCanvasElement | undefined, wetArea: Rect | undefined;
+const scratch = bitmap(1, 1);
+let lastEnd: { d: any; x: number; y: number } | undefined;
+function beginStroke(s: any) {
+  if (wet?.width !== doc.w || wet?.height !== doc.h) wet = bitmap(doc.w, doc.h);
+  else if (wetArea) {
+    const [l, t, r, b] = wetArea;
+    context(wet!).clearRect(l, t, r - l, b - t);
+  }
+  wetArea = undefined;
+  const buffer = wet!;
+  const erasing = tool === "Eraser",
     kind = tool === "Brush" ? prefs.base || brush : tool;
-  const hard = pixel || kind === "Pixel" || kind === "Pencil",
-    pressure =
-      e.pointerType === "pen" && prefs.pressure ? Math.max(0.1, e.pressure) : 1;
-  const r = Math.max(0.5, (prefs.size * pressure) / 2),
-    prev = s.last || p,
-    f = s.last ? 1 - prefs.steady / 100 : 1;
-  const q = { x: prev.x + (p.x - prev.x) * f, y: prev.y + (p.y - prev.y) * f };
-  const dist = Math.hypot(q.x - prev.x, q.y - prev.y),
-    steps = Math.max(1, Math.ceil(dist / (hard ? 1 : Math.max(0.5, r * 0.24))));
-  c.save();
-  c.fillStyle = s.color;
-  c.globalAlpha =
-    prefs.opacity *
-    0.01 *
-    (kind === "Airbrush" ? 0.08 : kind === "Colored pencil" ? 0.25 : 1);
-  if (tool === "Eraser") {
-    if (eraser === "Transparent")
-      c.globalCompositeOperation = "destination-out";
-    else c.fillStyle = bg;
-  }
-  const brushColor = String(c.fillStyle);
-  for (let i = 1; i <= steps; i++) {
-    const x = prev.x + ((q.x - prev.x) * i) / steps,
-      y = prev.y + ((q.y - prev.y) * i) / steps;
-    const left = Math.floor(x - r - 2),
-      top = Math.floor(y - r - 2),
-      sz = Math.ceil(r * 2 + 5);
-    s.bounds = [
-      Math.min(s.bounds[0], left),
-      Math.min(s.bounds[1], top),
-      Math.max(s.bounds[2], left + sz),
-      Math.max(s.bounds[3], top + sz),
-    ];
-    if (tool === "Eraser" && eraser === "Replace color") {
-      const img = c.getImageData(left, top, sz, sz),
-        d = img.data;
-      for (let j = 0; j < d.length / 4; j++)
-        if (
-          Math.hypot(left + (j % sz) - x, top + Math.floor(j / sz) - y) <= r &&
-          ((d[j * 4] << 16) | (d[j * 4 + 1] << 8) | d[j * 4 + 2]) ===
-            parseInt(fg.slice(1), 16)
-        )
-          for (let k = 0; k < 3; k++)
-            d[j * 4 + k] = parseInt(bg.slice(1 + k * 2, 3 + k * 2), 16);
-      c.putImageData(img, left, top);
-      continue;
-    }
-    if (hard) {
-      c.fillRect(
-        Math.floor(x) - Math.floor(r),
-        Math.floor(y) - Math.floor(r),
-        Math.round(r * 2),
-        Math.round(r * 2),
-      );
-      continue;
-    }
-    if (kind === "Crayon" || kind === "Oil" || kind === "Colored pencil") {
-      for (let j = 0; j < r * 4; j++) {
-        const a = Math.random() * 6.28,
-          t = Math.random() * r;
-        c.fillRect(
-          x + Math.cos(a) * t,
-          y + Math.sin(a) * t,
-          kind === "Oil" ? r * 0.4 : 1,
-          1,
-        );
+  // The last snapshot is the layer as it was before this stroke.
+  s.tiles = snapshot(active).pixels;
+  s.erase = erasing && eraser === "Transparent";
+  s.replace = erasing && eraser === "Replace color";
+  s.mask = selection && maskOf();
+  // The color's own opacity multiplies the brush opacity.
+  s.strength =
+    (prefs.opacity / 100) *
+    (erasing ? 1 : parseInt(s.color.slice(7) || "ff", 16) / 255);
+  s.brush = new Stroke(
+    context(buffer),
+    {
+      kind,
+      size: prefs.size,
+      hardness: tool === "Pencil" ? 100 : prefs.hardness,
+      steady: prefs.steady,
+      color: erasing ? bg : s.color.slice(0, 7),
+      hard: pixel || kind === "Pixel" || kind === "Pencil",
+    },
+    symmetry(mirror, doc.w, doc.h),
+  );
+}
+function strokeTo(s: any, p: any, e: any) {
+  const surface = cv.upperCanvasEl.getBoundingClientRect(),
+    unit = cv.width / surface.width / zoom();
+  // Browsers merge fast movement into one event per frame. Recover every sample.
+  const samples = e.getCoalescedEvents?.() ?? [];
+  const rects: Rect[] = [];
+  for (const q of samples.length ? samples : [e])
+    s.brush
+      .add(
+        p.x + (q.clientX - e.clientX) * unit,
+        p.y + (q.clientY - e.clientY) * unit,
+        e.pointerType === "pen" && prefs.pressure
+          ? Math.max(0.1, q.pressure)
+          : 1,
+        q.timeStamp,
+      )
+      .forEach((r, i) => (rects[i] = rects[i] ? join(rects[i], r) : r));
+  s.end = p;
+  blend(s, rects);
+}
+const join = (a: Rect, b: Rect): Rect => [
+  Math.min(a[0], b[0]),
+  Math.min(a[1], b[1]),
+  Math.max(a[2], b[2]),
+  Math.max(a[3], b[3]),
+];
+// Rebuild each touched area from the original pixels plus the whole stroke.
+function blend(s: any, rects: Rect[]) {
+  const el = source(active),
+    c = context(el),
+    size = 128;
+  for (const area of rects) {
+    if (!area) continue;
+    const l = Math.max(0, area[0]),
+      t = Math.max(0, area[1]),
+      w = Math.min(doc.w, area[2]) - l,
+      h = Math.min(doc.h, area[3]) - t;
+    if (w <= 0 || h <= 0) continue;
+    const painted: Rect = [l, t, l + w, t + h];
+    wetArea = wetArea ? join(wetArea, painted) : painted;
+    s.bounds = join(s.bounds, painted);
+    if (s.replace) replaceColor(s, l, t, w, h);
+    c.clearRect(l, t, w, h);
+    for (let y = Math.floor(t / size) * size; y < t + h; y += size)
+      for (let x = Math.floor(l / size) * size; x < l + w; x += size) {
+        const tile = s.tiles.get(y * 65536 + x);
+        if (tile) c.putImageData(tile, x, y, l - x, t - y, w, h);
       }
-      continue;
+    let from: HTMLCanvasElement = wet!,
+      x = l,
+      y = t;
+    if (s.mask || s.brush.grain) {
+      // Add paper grain and keep paint inside the selection while drawing.
+      if (scratch.width < w) scratch.width = w;
+      if (scratch.height < h) scratch.height = h;
+      const m = context(scratch);
+      m.globalCompositeOperation = "copy";
+      m.drawImage(wet!, l, t, w, h, 0, 0, w, h);
+      if (s.brush.grain) applyGrain(m, s.brush.grain, l, t, w, h);
+      m.globalCompositeOperation = "destination-in";
+      if (s.mask) m.drawImage(s.mask, l, t, w, h, 0, 0, w, h);
+      from = scratch;
+      x = y = 0;
     }
-    if (prefs.hardness < 100 || kind === "Airbrush") {
-      const g = c.createRadialGradient(
-        x,
-        y,
-        kind === "Airbrush" ? 0 : (r * prefs.hardness) / 100,
-        x,
-        y,
-        r,
-      );
-      g.addColorStop(0, brushColor);
-      g.addColorStop(1, "transparent");
-      c.fillStyle = g;
-    }
-    c.beginPath();
-    c.ellipse(
-      x,
-      y,
-      r,
-      kind === "Calligraphy" ? r * 0.25 : r,
-      -0.7,
-      0,
-      Math.PI * 2,
-    );
-    c.fill();
+    c.save();
+    c.globalAlpha = s.strength;
+    if (s.erase) c.globalCompositeOperation = "destination-out";
+    c.drawImage(from, x, y, w, h, l, t, w, h);
+    c.restore();
+    active.invalidate?.(painted);
   }
-  c.restore();
-  active.invalidate?.(s.bounds);
-  s.last = q;
   cv.requestRenderAll();
+}
+// Replace color keeps only the parts of the stroke that cover the primary color.
+function replaceColor(s: any, l: number, t: number, w: number, h: number) {
+  const c = context(wet!),
+    paint = c.getImageData(l, t, w, h),
+    old = context(s.original).getImageData(l, t, w, h).data,
+    want = parseInt(fg.slice(1), 16);
+  for (let i = 0; i < old.length; i += 4)
+    if (
+      ((old[i] << 16) | (old[i + 1] << 8) | old[i + 2]) !== want ||
+      !old[i + 3]
+    )
+      paint.data[i + 3] = 0;
+  c.putImageData(paint, l, t);
 }
 function box(a, b) {
   let x = clamp(Math.floor(Math.min(a.x, b.x)), 0, doc.w - 1),
@@ -2231,11 +2424,25 @@ cv.on("mouse:down", ({ e, scenePoint: p, target }: any) => {
       stroke = null;
       return;
     }
-    if (selection) {
-      stroke.before = bitmap(doc.w, doc.h);
-      context(stroke.before).drawImage(source(active), 0, 0);
+    if (tool === "Gradient") {
+      if (selection) {
+        stroke.before = bitmap(doc.w, doc.h);
+        context(stroke.before).drawImage(source(active), 0, 0);
+      }
+    } else {
+      beginStroke(stroke);
+      if (stroke.replace) {
+        stroke.original = bitmap(doc.w, doc.h);
+        context(stroke.original).drawImage(source(active), 0, 0);
+      }
+      // Shift continues in a straight line from the end of the last stroke.
+      if (e.shiftKey && lastEnd?.d === doc)
+        blend(
+          stroke,
+          stroke.brush.add(lastEnd!.x, lastEnd!.y, 1, e.timeStamp - 1000),
+        );
+      strokeTo(stroke, p, e);
     }
-    if (tool !== "Gradient") dab(p, e);
   } else if (tool === "Lasso") poly = [p];
 });
 function constrained(p, e, a = stroke.p) {
@@ -2273,13 +2480,18 @@ cv.on("mouse:move", ({ e, scenePoint: p, viewportPoint: v }: any) => {
     view(zoom(), s.v[4] + e.clientX - s.x, s.v[5] + e.clientY - s.y);
     return;
   }
-  if (["Brush", "Pencil", "Eraser"].includes(s.mode)) dab(p, e);
+  if (["Brush", "Pencil", "Eraser"].includes(s.mode)) strokeTo(s, p, e);
   if (s.mode === "Lasso") {
     poly.push(p);
     drawOverlay();
   }
   if (s.mode === "Crop" || s.mode === "Selection") {
     selection = box(s.p, constrained(p, e, s.p));
+    if (s.mode === "Selection" && marquee === "Ellipse") {
+      const { x, y, w, h } = selection;
+      selection.path = new Path2D();
+      selection.path.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 7);
+    }
     drawOverlay();
   }
   if (s.mode === "Gradient") {
@@ -2328,6 +2540,10 @@ cv.on("mouse:up", ({ scenePoint: p, e }: any) => {
     }
     drawOverlay();
     return;
+  }
+  if (s.brush) {
+    blend(s, s.brush.end());
+    lastEnd = { d: doc, ...s.end };
   }
   const el = source(active),
     c = context(el);
@@ -2834,6 +3050,111 @@ async function customize(keys = true) {
     rail();
   }
 }
+// Find any tool, menu command or brush by typing part of its name.
+function searchCommands() {
+  const entries: { name: string; place: string; run: () => void }[] = [
+    ...Object.keys(tools).map((name) => ({
+      name,
+      place: "Tool",
+      run: () => choose(name),
+    })),
+    ...Object.entries(menus).flatMap(([place, items]: any) =>
+      Object.entries(items)
+        .filter(([name]) => name !== "Search commands")
+        .map(([name, run]: any) => ({ name, place, run })),
+    ),
+    ...brushNames.map((name) => ({
+      name: name + " brush",
+      place: "Brush",
+      run: () => {
+        setBrush(name);
+        choose("Brush");
+        panel();
+      },
+    })),
+    ...symmetries.map((name) => ({
+      name: "Symmetry: " + name,
+      place: "Drawing",
+      run: () => {
+        mirror = name;
+        if (!["Brush", "Pencil", "Eraser"].includes(tool)) choose("Brush");
+        contextual();
+        drawOverlay();
+      },
+    })),
+  ];
+  form.innerHTML =
+    '<div id="finder"><input id="finderText" type="text" placeholder="Search tools, commands and brushes" aria-label="Search commands" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="finderList"><div id="finderList" role="listbox"></div></div>';
+  const input = $("#finderText"),
+    list = $("#finderList");
+  let found = entries,
+    at = 0;
+  const run = (entry) => {
+    // The close event arrives later and would cancel a dialog opened now.
+    dialog.onclose = () => {
+      dialog.onclose = null;
+      entry?.run();
+    };
+    dialog.close();
+  };
+  const show = () => {
+    list.replaceChildren();
+    found.forEach((entry, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.id = "found" + i;
+      b.setAttribute("role", "option");
+      b.setAttribute("aria-selected", String(i === at));
+      b.className = i === at ? "on" : "";
+      b.innerHTML =
+        "<span>" +
+        esc(entry.name) +
+        "</span><small>" +
+        esc(entry.place) +
+        (shortcuts[entry.name]
+          ? " <kbd>" + esc(shortcuts[entry.name]) + "</kbd>"
+          : "") +
+        "</small>";
+      b.onclick = () => run(entry);
+      list.append(b);
+    });
+    if (!found.length) list.innerHTML = "<small>No matching command</small>";
+    input.setAttribute(
+      "aria-activedescendant",
+      found.length ? "found" + at : "",
+    );
+    list.children[at]?.scrollIntoView({ block: "nearest" });
+  };
+  input.oninput = (e) => {
+    e.stopPropagation();
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const rank = (n: string) =>
+      n.toLowerCase().startsWith(words[0] ?? "") ? 0 : 1;
+    found = entries
+      .filter(({ name, place }) =>
+        words.every((w) => (name + " " + place).toLowerCase().includes(w)),
+      )
+      .sort((a, b) => rank(a.name) - rank(b.name));
+    at = 0;
+    show();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      run(found[at]);
+    } else if (/^Arrow(Up|Down)$/.test(e.key) && found.length) {
+      e.preventDefault();
+      at = (at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length;
+      show();
+    }
+  };
+  form.oninput = null;
+  form.onsubmit = (e) => e.preventDefault();
+  dialog.onclose = null;
+  dialog.showModal();
+  show();
+  input.focus();
+}
 function toggleGrid() {
   grid = !grid;
   drawOverlay();
@@ -2990,11 +3311,12 @@ const menus: any = {
   },
   Effects: Object.fromEntries(effects.map((k) => [k, () => effect(k)])),
   Help: {
+    "Search commands": () => searchCommands(),
     "Keyboard shortcuts": () => customize(),
     "Using Paint but Better": () =>
       ask(
         "Paint but Better",
-        "<p>Right-click to use the secondary color. Hold Alt to sample, Space to pan, or scroll to zoom. Brackets change brush size.</p><p>Use Move to transform objects. Double-click text to edit. Choose a raster layer for painting. Lift a selection to move pixels. Enter applies a crop or polygon. Tab hides panels.</p><p>Save a .pbb project to keep layers. Export shares a flattened image. Use the Redact shape for opaque coverage. Blur and pixelation are cosmetic.</p>",
+        "<p>Right-click to use the secondary color. Hold Alt to sample, Space to pan, or scroll to zoom. Brackets change brush size. Shift-click draws a straight line from the last stroke. Press Ctrl+K to find any command.</p><p>Use Move to transform objects. Double-click text to edit. Choose a raster layer for painting. Lift a selection to move pixels. Enter applies a crop or polygon. Tab hides panels.</p><p>Save a .pbb project to keep layers. Export shares a flattened image. Use the Redact shape for opaque coverage. Blur and pixelation are cosmetic.</p>",
         "Done",
       ),
   },
@@ -3086,6 +3408,7 @@ for (const [name, items] of Object.entries(menus))
 const commands = Object.assign({}, ...Object.values(menus));
 if (browser) commands["Save as"] = commands["Save project"];
 for (const [name, key] of [
+  ["Search", "Search commands"],
   ["FilePlus2", "New"],
   ["FolderOpen", "Open"],
   ["Save", "Save project"],
@@ -3104,7 +3427,7 @@ for (const [name, key] of [
     key === "Export" ? key : "",
     key === "Export" ? "primary" : "",
   );
-  b.id = key.toLowerCase();
+  b.id = key.toLowerCase().replace(" ", "-");
 }
 const zbar = $("#zoom");
 btn(zbar, "Minus", "Zoom out", () => scale(zoom() / 1.25));
@@ -3129,7 +3452,9 @@ $("#resize").onpointerdown = (e) => {
 window.onkeydown = (e) => {
   if (
     dialog.open ||
-    /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName) ||
+    // A field in a dialog that just closed can keep focus for one frame.
+    (!dialog.contains(e.target) &&
+      /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) ||
     (cv.getActiveObject() as any)?.isEditing
   )
     return;
@@ -3192,7 +3517,8 @@ window.onkeydown = (e) => {
     return;
   }
   if (k === "[" || k === "]") {
-    prefs.size = clamp(prefs.size + (k === "[" ? -1 : 1), 1, 500);
+    const step = Math.max(1, Math.round(prefs.size * 0.1));
+    prefs.size = clamp(prefs.size + (k === "[" ? -step : step), 1, 500);
     contextual();
     return;
   }
@@ -3317,6 +3643,11 @@ async function start() {
       }
     }
   }
+  if (initial.second)
+    toast(
+      "Paint is open in another tab, which keeps the recovery copy. Save work from this tab yourself.",
+      9000,
+    );
   if (initial.open) await open(initial.open);
   recovering = false;
   recoverSoon();

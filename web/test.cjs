@@ -97,7 +97,7 @@ async function test() {
       return out;
     };
     const project = await download(
-      () => tap('[id="save project"]'),
+      () => tap('#save-project'),
       "test.pbb",
     );
     assert.equal(JSON.parse(fs.readFileSync(project)).layers.length, 3);
@@ -130,6 +130,56 @@ async function test() {
     await touch("touchEnd", []);
     assert((await l("#paper").boundingBox()).width > before.width * 1.8);
     console.log("Project reopen and pinch passed");
+    await tap('#rail [title^="Brush"]');
+    await tap('[aria-label="Main menu"]');
+    await tap('#menu [aria-label="Help"]');
+    await tap('#menu [aria-label="Search commands"]');
+    await l("#finderText").fill("four way");
+    await shot("search");
+    await tap("#finderList button");
+    assert.equal(await p.getByLabel("Symmetry").inputValue(), "Four way");
+    await p.getByLabel("Symmetry").selectOption("Off");
+    await tap("#colorsToggle");
+    await tap('#groups [aria-label="Brushes"]');
+    assert((await l(".brushRow canvas").count()) >= 8);
+    await shot("brushes");
+    await tap('#groups [aria-label="Layers"]');
+    await tap("#dismissPanel");
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: url.slice(0, -1),
+    });
+    await p.keyboard.press("Control+c");
+    await l("#toast").filter({ hasText: "Copied to clipboard" }).waitFor();
+    // A different image on the system clipboard must win over the internal copy.
+    await p.evaluate(async () => {
+      const c = new OffscreenCanvas(40, 30);
+      c.getContext("2d").fillRect(0, 0, 40, 30);
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": await c.convertToBlob() }),
+      ]);
+    });
+    const rows = await l(".row").count();
+    await p.keyboard.press("Control+v");
+    await p.waitForFunction(
+      (n) => document.querySelectorAll(".row").length === n + 1,
+      rows,
+    );
+    await p.keyboard.press("Control+z");
+    const manifest = await p.evaluate(async () => {
+      const m = await (await fetch("manifest.json")).json();
+      for (const i of m.icons) if (!(await fetch(i.src)).ok) throw Error(i.src);
+      return m;
+    });
+    assert.equal(manifest.display, "standalone");
+    const second = await ctx.newPage();
+    await second.goto(url);
+    await second.locator("#toast").filter({ hasText: "another tab" }).waitFor();
+    assert.equal(await second.locator("dialog[open]").count(), 0);
+    await second.close();
+    await p.bringToFront();
+    console.log(
+      "Command search, brush previews, system clipboard, install manifest and second tab passed",
+    );
     for (const [width, height] of [
       [320, 568],
       [844, 390],
