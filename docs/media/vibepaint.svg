@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="530" height="108" viewBox="0 0 530 108" role="img" aria-label="VibePaint">
+<defs>
+<linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+<stop stop-color="#957aff"/><stop offset="1" stop-color="#5332e8"/>
+</linearGradient>
+<linearGradient id="paint" gradientUnits="userSpaceOnUse" x1="122" y1="0" x2="520" y2="0">
+<stop stop-color="#8262ff"/><stop offset=".5" stop-color="#a261f4"/><stop offset="1" stop-color="#ee5879"/>
+</linearGradient>
+</defs>
+<g transform="translate(5 6) scale(.375)">
+<rect width="256" height="256" rx="60" fill="url(#badge)"/>
+<path d="M54 176 Q47 58 110 68 T172 80 Q213 69 195 110 L98 198 Q57 222 54 176" fill="white"/>
+<circle cx="98" cy="114" r="19" fill="#7957ef"/><circle cx="150" cy="101" r="13" fill="#ff906e"/>
+</g>
+<g fill="none" stroke="url(#paint)" stroke-width="13.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M125 26L146 81H151L172 26M189 44V81M189 23v.2M213 21V81M213 62a19 19 0 1 0 38 0a19 19 0 1 0 -38 0"/>
+<path d="M300 76C288 87 263 82 264 61C265 37 300 35 301 60H266"/>
+<path d="M324 81V26H344C369 26 369 61 344 61H325"/>
+<path d="M405 44V81M405 62a19 19 0 1 0 -38 0a19 19 0 1 0 38 0M428 44V81M428 23v.2M451 44V81M451 62C451 39 484 35 484 59V81M506 30V69Q506 82 520 81M498 45H519"/>
+</g>
+</svg>
